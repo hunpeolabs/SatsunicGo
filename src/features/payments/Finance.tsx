@@ -387,11 +387,11 @@ export function Finance() {
         description="Kiểm tra tiền vào, kích hoạt gói và xử lý giao dịch chưa khớp."
         reload={
           <button disabled={busy || blocked} onClick={() => void load()}>
-            <CrmIcon name="refresh" />
-      <ManualPurchasePayments /> Tải lại
+            <CrmIcon name="refresh" /> Tải lại
           </button>
         }
       />
+      <ManualPurchasePayments onChange={() => void load()} />
       <p className="financePurpose">
         Đối chiếu giao dịch ngân hàng, xác nhận tiền vào và xử lý khoản chưa
         khớp.
