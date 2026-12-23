@@ -1,3 +1,4 @@
+import { CatalogOption } from "../products/CatalogOption";
 import {
   catalogChatSelection,
   type CatalogChatChoice,
@@ -42,33 +43,13 @@ export function CatalogChat({
             onConfirm();
         }}
       >
-        {p.catalogOptions.length > 0 && (
-          <label>
-            <span className="formLabelText">
-              {vi ? "Màu / size / phiên bản" : "Color / size / variant"}{" "}
-              <span className="requiredMark" aria-hidden="true">
-                *
-              </span>
-            </span>
-            <select
-              value={choice.variant}
-              required
-              disabled={commerce.busy || !!commerce.pendingOperation}
-              onChange={(event) =>
-                onChange({ ...choice, variant: event.target.value })
-              }
-            >
-              <option value="">
-                {vi ? "Chọn phiên bản" : "Choose variant"}
-              </option>
-              {p.catalogOptions.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        <CatalogOption
+          options={p.catalogOptions}
+          value={choice.variant}
+          vi={vi}
+          disabled={commerce.busy || !!commerce.pendingOperation}
+          onChange={(variant) => onChange({ ...choice, variant })}
+        />
         <label>
           <span className="formLabelText">
             {vi ? "Số lượng" : "Quantity"}{" "}
@@ -99,20 +80,20 @@ export function CatalogChat({
         )}
         <p>
           {vi
-            ? "Anh/chị có thể sửa bằng chat, ví dụ “số lượng 2”. Kiểm tra mẫu và tổng tiền, rồi nhắn “xác nhận lựa chọn và thêm vào giỏ”."
-            : "Edit by chat: “quantity 2”. Review the variant and total, then type “confirm selection and add to cart”."}
+            ? "Anh/chị có thể nhắn để sửa mẫu hoặc số lượng. Kiểm tra lựa chọn trước khi thêm vào giỏ."
+            : "Ask to change the variant or quantity. Review your selection before adding it to the cart."}
         </p>
         <p>
           {vi
-            ? "Giá được kiểm tra lại khi thêm vào giỏ. Bạn kiểm tra các món và người nhận trước khi thanh toán toàn bộ."
-            : "The price is checked again when adding to your cart. Review items and recipient details before paying in full."}{" "}
+            ? "Giá được kiểm tra lại trước khi thêm vào giỏ và khi đặt mua. Chưa tạo đơn hoặc thanh toán ở bước này."
+            : "The price is checked before adding to cart and at checkout. This step does not place or pay for an order."}{" "}
           {vi ? "Điều khoản" : "Terms"}: {p.termsVersion}
         </p>
         {!valid && (
           <p role="status">
             {vi
-              ? "Chọn mẫu hợp lệ và số lượng từ 1 đến 100. Nếu lựa chọn đã cũ, hãy tìm sản phẩm lại."
-              : "Choose an available variant and a quantity from 1 to 100. Search again if this selection has expired."}
+              ? "Chọn quy cách hợp lệ và số lượng từ 1 đến 100. Nếu lựa chọn đã cũ, hãy tìm sản phẩm lại."
+              : "Choose an available product option and a quantity from 1 to 100. Search again if this selection has expired."}
           </p>
         )}
         <button

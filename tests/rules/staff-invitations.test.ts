@@ -3,12 +3,20 @@ import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { beforeAll, afterAll, expect, test } from "vitest";
+const sharedDemo =
+  process.env.FIRESTORE_EMULATOR_HOST === "127.0.0.1:18207" &&
+  process.env.FIREBASE_AUTH_EMULATOR_HOST === "127.0.0.1:19207";
+const isolatedCi =
+  process.env.GITHUB_ACTIONS === "true" &&
+  process.env.SATSUNICGO_RULES_GROUP === "baseline" &&
+  process.env.FUNCTIONS_EMULATOR === "true" &&
+  process.env.FIRESTORE_EMULATOR_HOST === "127.0.0.1:8181" &&
+  process.env.FIREBASE_AUTH_EMULATOR_HOST === "127.0.0.1:9199";
 if (
-  process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:18207" ||
-  process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:19207" ||
+  (!sharedDemo && !isolatedCi) ||
   process.env.GCLOUD_PROJECT !== "demo-satsunicgo"
 )
-  throw Error("Only shared demo emulators allowed");
+  throw Error("Only shared demo or isolated CI demo emulators allowed");
 const id = randomUUID(),
   app = initializeApp({ projectId: "demo-satsunicgo" }, `staff-rules-${id}`),
   db = getFirestore(app);
@@ -16,7 +24,7 @@ let token: string, uid: string;
 const collections = ["staffInvitations", "staffInvitationMailJobs"];
 beforeAll(async () => {
   const response = await fetch(
-    "http://127.0.0.1:19207/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo-key",
+    `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo-key`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -56,7 +64,7 @@ afterAll(async () => {
 });
 for (const collection of collections)
   test(`${collection} denies direct reads, listing and writes even to verified owner`, async () => {
-    const base = `http://127.0.0.1:18207/v1/projects/demo-satsunicgo/databases/(default)/documents/${collection}`;
+    const base = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/demo-satsunicgo/databases/(default)/documents/${collection}`;
     for (const authorization of ["", `Bearer ${token}`]) {
       const headers = {
         "Content-Type": "application/json",

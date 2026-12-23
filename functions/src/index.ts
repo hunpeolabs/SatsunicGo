@@ -1,6 +1,9 @@
 import { isPurchaseMarketActive, purchaseUnavailableMessage } from "../../packages/domain/service-availability";
 import { orderCustomerFields } from "./customer-notification-events";
 import { rejectLegacyRiskWrite } from "./security/risk-admission";
+import { purchaseExecutionFields } from "./purchase-test-boundary";
+import { assertAskSandboxMutation, assertProductionTestCommand, productionTestCommandAdmissionRequired } from "./production-test-commands";
+import { productionTestEnvironment, admitProductionTestPolicy, productionTestProvenance } from "./production-test-policy";
 import {
   isStringRoleArray,
   recentMfa,
@@ -141,6 +144,7 @@ export const command = onCall(config, async (req) => {
           "aborted",
           "Dữ liệu đã thay đổi. Tải lại để tiếp tục.",
         );
+      assertProductionTestCommand(o, d.action);
       if (d.action === "confirmReceipt") {
         const allocation = await tx.get(db.doc(`packageAllocations/${id}`));
         if (allocation.exists) {
@@ -180,6 +184,7 @@ export const command = onCall(config, async (req) => {
     if (d.action === "submitRequest" && previous.exists)
       return previous.data()?.result;
     if (d.action === "submitRequest") await rejectLegacyRiskWrite(tx, "purchase_request");
+    await assertAskSandboxMutation(req, tx, db, uid, d.action === "submitRequest" ? undefined : o);
     try {
       if (d.action === "submitRequest") {
         if (snapshot.exists)
@@ -187,8 +192,17 @@ export const command = onCall(config, async (req) => {
         const p = requestSchema.parse(d.payload);
         if (!isPurchaseMarketActive(p.market))
           throw new HttpsError("failed-precondition", purchaseUnavailableMessage);
+        const testEnvironment = productionTestEnvironment(db);
+        const testPolicy = testEnvironment
+          ? admitProductionTestPolicy((await tx.get(db.doc("settings/productionTest"))).data(), uid)
+          : null;
+        if (productionTestCommandAdmissionRequired() && (!testEnvironment || !testPolicy))
+          throw new HttpsError("failed-precondition", "Kiểm tra thông tin, quyền và trạng thái hiện tại.", { reason: "PRODUCTION_TEST_NOT_ADMITTED" });
+        if (!testPolicy && process.env.FUNCTIONS_EMULATOR !== "true")
+          throw new HttpsError("failed-precondition", "Thêm yêu cầu vào giỏ để thanh toán toàn bộ bằng chuyển khoản.");
         o = {
           ...p,
+          ...(testPolicy ? { ...productionTestProvenance(testPolicy, d.operationId), testMode: true } : {}),
           id,
           ownerId: uid,
           purchaseKind: "custom",
@@ -384,13 +398,13 @@ export const command = onCall(config, async (req) => {
         )
           tx.set(
             db.doc(`orderOperations/${id}`),
-            { [d.action]: d.payload, changedBy: uid, changedAt: now },
+            { ...purchaseExecutionFields(o), [d.action]: d.payload, changedBy: uid, changedAt: now },
             { merge: true },
           );
         if (d.action === "claimPurchase")
           tx.set(
             db.doc(`orderOperations/${id}`),
-            { buyerId: uid, claimedAt: now },
+            { ...purchaseExecutionFields(o), buyerId: uid, claimedAt: now },
             { merge: true },
           );
       }
@@ -403,6 +417,7 @@ export const command = onCall(config, async (req) => {
     }
     if (d.action === "issueQuote") {
       tx.create(ref.collection("quotes").doc(String(o.quoteVersion)), {
+        ...purchaseExecutionFields(o),
         quote: o.quote,
         quoteVersion: o.quoteVersion,
         membershipSnapshot: o.membershipSnapshot ?? null,
@@ -414,6 +429,7 @@ export const command = onCall(config, async (req) => {
       tx.create(
         ref.collection("acceptances").doc(String(o.acceptedQuoteVersion)),
         {
+          ...purchaseExecutionFields(o),
           quoteVersion: o.acceptedQuoteVersion,
           deposit: o.deposit,
           acceptedAt: now,
@@ -423,7 +439,7 @@ export const command = onCall(config, async (req) => {
         },
       );
     }
-    const result = { id, version: o.version };
+    const result = { id, version: o.version, ...purchaseExecutionFields(o) };
     if (d.action === "submitRequest" && !profile.exists) {
       const displayName =
         typeof req.auth!.token.name === "string"
@@ -448,14 +464,16 @@ export const command = onCall(config, async (req) => {
         confirmedBy: uid,
       });
     tx.set(ref, o);
-    tx.create(op, { hash, result, createdAt: now });
+    tx.create(op, { ...purchaseExecutionFields(o), hash, result, createdAt: now });
     tx.create(db.collection("auditEvents").doc(), {
+      ...purchaseExecutionFields(o),
       actor: uid,
       action: d.action,
       resourceId: id,
       createdAt: now,
     });
     tx.create(ref.collection("timeline").doc(), {
+      ...purchaseExecutionFields(o),
       action: d.action,
       createdAt: now,
     });
@@ -471,6 +489,7 @@ export const command = onCall(config, async (req) => {
         });
     }
     tx.create(db.collection("outboxJobs").doc(), {
+      ...purchaseExecutionFields(o),
       ownerId: o.ownerId,
       orderId: id,
       action: d.action,
@@ -491,7 +510,7 @@ export {
 } from "./workspace";
 export { membershipCommand } from "./membership";
 export { publicPage, publicDiscovery } from "./public";
-export { maintenance, readNotification } from "./jobs";
+export { maintenance, readNotification, scheduledPublication, customerNotificationRecovery } from "./jobs";
 export {
   createPaymentLink,
   payosWebhook,
@@ -621,10 +640,9 @@ export { deliverSubscriptionEmail } from "./subscription-email";
 
 export { publicOrderTracking, managePublicTrackingCode } from "./public-order-tracking";
 export { riskChallenge } from "./security/risk-challenge";
-
+export { productionDemo } from "./production-demo-payment";
+export { productionDemoCommand } from "./production-demo-commands";
 export { listStaffMembers, departStaffMember, staffInvitationCommand, listStaffInvitations, readStaffInvitation, acceptStaffInvitation } from "./staff-invitations";
 export { deliverStaffInvitations } from "./staff-invitation-email";
-
-export { listCommerceRecords, commerceCommand, commerceReports } from './commerce';
-
+export { listCommerceRecords, commerceCommand, commerceReports } from "./commerce";
 export { publicPurchaseConfig, manualPurchaseSettings, manualPurchasePayments, reportManualTransfer } from "./manual-purchase";

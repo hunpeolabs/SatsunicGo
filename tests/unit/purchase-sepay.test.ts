@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { warn } from "firebase-functions/logger";
+import { describe, expect, it, vi } from "vitest";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
@@ -16,8 +18,11 @@ import {
 import {
   createSandboxAdapter,
   authenticSePayIpn,
+  sepayFailureDiagnostic,
 } from "../../functions/src/payments/sepay-sandbox";
 import { admitPurchaseCheckoutAcknowledgement } from "../../packages/domain/purchase-checkout";
+
+vi.mock("firebase-functions/logger", () => ({ warn: vi.fn() }));
 
 const id = "00000000-0000-4000-8000-000000000001";
 const now = Date.UTC(2026, 9, 9, 10, 0);
@@ -65,6 +70,25 @@ const ipn = () =>
     transaction,
     customer: { customer_id: "UNWANTED_PII" },
   });
+
+it("preserves exact production-test provenance in authoritative sandbox proof", () => {
+  const provenance = {
+    executionMode: "production_test" as const,
+    executionPolicyVersion: 1,
+    testRunId: id,
+  };
+  expect(
+    verifySePayReadback(raw(), { ...intent, ...provenance }, ipn(), now),
+  ).toMatchObject(provenance);
+  expect(() =>
+    verifySePayReadback(
+      raw(),
+      { ...intent, executionMode: "production_test" },
+      ipn(),
+      now,
+    ),
+  ).toThrow();
+});
 
 describe("exact VND and Vietnam provider dates", () => {
   it.each(["1", "125000", "125000.0", "125000.00", "1000000000000"])(
@@ -272,6 +296,57 @@ describe("readback is the only money proof", () => {
     expect(() => verifySePayReadback(raw(), intent, p, now)).toThrow();
   });
 });
+describe("private ambiguity classification", () => {
+  it("distinguishes zero eligible payments without accepting the captured order", () => {
+    const r = raw();
+    r.data.transactions[0].transaction_status = "DECLINED";
+    expect(() => verifySePayReadback(r, intent, undefined, now)).toThrow(
+      "SEPAY_NO_APPROVED_PAYMENT",
+    );
+  });
+  it("distinguishes multiple eligible payments without selecting one", () => {
+    const r = raw();
+    r.data.transactions.push({ ...transaction, id: "OTHER_APPROVED" });
+    expect(() => verifySePayReadback(r, intent, undefined, now)).toThrow(
+      "SEPAY_MULTIPLE_APPROVED_PAYMENTS",
+    );
+  });
+  it("refuses captured order with an empty transaction list", () => {
+    const r = raw();
+    r.data.transactions = [];
+    expect(() => verifySePayReadback(r, intent, undefined, now)).toThrow(
+      "SEPAY_EMPTY_TRANSACTIONS",
+    );
+  });
+  it("refuses an approved non-payment transaction", () => {
+    const r = raw();
+    r.data.transactions[0].transaction_type = "REFUND";
+    expect(() => verifySePayReadback(r, intent, undefined, now)).toThrow(
+      "SEPAY_NO_PAYMENT_TRANSACTION",
+    );
+  });
+  it("refuses notice that does not identify an approved readback payment", () => {
+    const r = raw();
+    r.data.transactions[0].id = "OTHER_APPROVED";
+    expect(() => verifySePayReadback(r, intent, ipn(), now)).toThrow(
+      "SEPAY_NOTICE_TRANSACTION_NOT_FOUND",
+    );
+  });
+  it.each([
+    "SEPAY_NO_APPROVED_PAYMENT",
+    "SEPAY_MULTIPLE_APPROVED_PAYMENTS",
+    "SEPAY_EMPTY_TRANSACTIONS",
+    "SEPAY_NO_PAYMENT_TRANSACTION",
+    "SEPAY_NOTICE_TRANSACTION_NOT_FOUND",
+  ])("allows only the fixed diagnostic %s", (code) => {
+    expect(sepayFailureDiagnostic(new Error(code))).toEqual({ code });
+    expect(sepayFailureDiagnostic(new Error(code + ": private-value"))).toEqual(
+      {
+        code: "SEPAY_INTERNAL_FAILURE",
+      },
+    );
+  });
+});
 describe("backend-only signing and form admission", () => {
   const adapter = createSandboxAdapter(
     "synthetic-fixture-only-never-a-credential",
@@ -388,12 +463,12 @@ describe("bounded private readback transport", () => {
     ).toBe("form-action 'self' https://pay-sandbox.sepay.vn");
     expect(csp).not.toContain("https://pay.sepay.vn");
   });
-  it("uses the fixed sandbox host, provider ID and server-only Basic auth", async () => {
-    let called = false;
+  it("uses the fixed sandbox host, immutable invoice and server-only Basic auth", async () => {
+    let calls = 0;
     const a = createSandboxAdapter("fixture-key", async (url, options) => {
-      called = true;
+      calls++;
       expect(url).toBe(
-        "https://pgapi-sandbox.sepay.vn/v1/order/detail/SEPAY-123",
+        `https://pgapi-sandbox.sepay.vn/v1/order/detail/${intent.invoice}`,
       );
       expect(options?.redirect).toBe("error");
       expect(options?.headers).toHaveProperty("authorization");
@@ -401,11 +476,17 @@ describe("bounded private readback transport", () => {
         headers: { "content-type": "application/json" },
       });
     });
-    expect(await a.readback("SEPAY-123")).toEqual(raw());
-    expect(called).toBe(true);
-    await expect(a.readback("../../secret")).rejects.toThrow(
-      "SEPAY_ORDER_INVALID",
-    );
+    expect(await a.readback(intent.invoice)).toEqual(raw());
+    expect(calls).toBe(1);
+    for (const invalid of [
+      "SEPAY-123",
+      "../../secret",
+      `${intent.invoice}/extra`,
+      "",
+    ]) {
+      await expect(a.readback(invalid)).rejects.toThrow("SEPAY_ORDER_INVALID");
+    }
+    expect(calls).toBe(1);
   });
   it.each(["status", "html", "large", "malformed", "network"])(
     "redacts and releases %s failures",
@@ -421,9 +502,80 @@ describe("bounded private readback transport", () => {
           headers: { "content-type": "application/json" },
         });
       });
-      await expect(a.readback("SEPAY-123")).rejects.toThrow(
+      await expect(a.readback(intent.invoice)).rejects.toThrow(
         /^SEPAY_READBACK_UNAVAILABLE$/,
       );
     },
   );
+});
+
+describe("private runtime failure diagnostics", () => {
+  it("admits only fixed internal codes and never raw exception details", () => {
+    expect(sepayFailureDiagnostic(new Error("SEPAY_BINDING_MISMATCH"))).toEqual(
+      { code: "SEPAY_BINDING_MISMATCH" },
+    );
+    for (const error of [
+      new Error("Authorization: secret-key; customer@example.test"),
+      { message: "SEPAY_BINDING_MISMATCH", token: "private" },
+      null,
+    ])
+      expect(sepayFailureDiagnostic(error)).toEqual({
+        code: "SEPAY_INTERNAL_FAILURE",
+      });
+    const parsed = sepayIpnSchema.safeParse({ timestamp: "private-value" });
+    if (parsed.success) throw Error("fixture must fail");
+    const diagnostic = sepayFailureDiagnostic(parsed.error);
+    expect(diagnostic.code).toBe("SEPAY_SCHEMA_INVALID");
+    expect(JSON.stringify(diagnostic)).not.toContain("private-value");
+    const injected = new z.ZodError([
+      {
+        code: "custom",
+        path: ["secret-customer-name", 123],
+        message: "private-token",
+      },
+    ]);
+    expect(sepayFailureDiagnostic(injected)).toEqual({
+      code: "SEPAY_SCHEMA_INVALID",
+      issueCount: 1,
+      fields: ["other.*"],
+    });
+  });
+  it("records response status without credentials, URL, headers or body", async () => {
+    const spy = vi.mocked(warn);
+    spy.mockClear();
+    try {
+      const adapter = createSandboxAdapter(
+        "private-key",
+        async () =>
+          new Response("private-provider-body", {
+            status: 403,
+            headers: {
+              "content-type": "text/html",
+              "x-secret": "private-header",
+            },
+          }),
+      );
+      await expect(adapter.readback(intent.invoice)).rejects.toThrow(
+        "SEPAY_READBACK_UNAVAILABLE",
+      );
+      expect(warn).toHaveBeenCalledWith("SEPAY_READBACK_DIAGNOSTIC", {
+        stage: "response",
+        httpStatus: 403,
+        jsonContentType: false,
+        timedOut: false,
+      });
+      const logged = JSON.stringify(spy.mock.calls);
+      for (const secret of [
+        "private-key",
+        "private-provider-body",
+        "private-header",
+        "fixture-order",
+        "authorization",
+        "pgapi",
+      ])
+        expect(logged).not.toContain(secret);
+    } finally {
+      spy.mockClear();
+    }
+  });
 });

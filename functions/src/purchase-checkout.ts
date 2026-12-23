@@ -28,6 +28,7 @@ import {
   type ResearchedRequest,
   type CheckoutSnapshot,
   type PurchaseCheckout,
+  purchaseExecutionProvenance,
 } from "../../packages/domain/purchase-checkout";
 import {
   shippingQuoteInputSchema,
@@ -41,6 +42,8 @@ import { purchaseBalanceTarget } from "./purchase-adjustment";
 import { type Order } from "../../packages/domain";
 import { withPurchaseMutation } from "./purchase-mutation-queue";
 import { purchaseDemoEnvironment } from "./purchase-environment";
+import { productionTestEnvironment, admitProductionTestPolicy, productionTestProvenance, type ProductionTestPolicy } from "./production-test-policy";
+import { assertAskSandboxMutation, productionTestCommandAdmissionRequired } from "./production-test-commands";
 import { applyDemoSettlement } from "./purchase-settlement";
 import {
   paymentMethodSchema,
@@ -115,7 +118,9 @@ function checkoutProvider(
   db: ReturnType<typeof getFirestore>,
   configured: boolean,
   demoEnabled: boolean,
+  testPolicy?: ProductionTestPolicy | null,
 ) {
+  if (productionTestCommandAdmissionRequired()) return productionTestEnvironment(db) && testPolicy && sandboxPaymentReady() ? "sepay_sandbox" as const : undefined;
   if (configured) return "manual" as const;
   if (!purchaseDemoEnvironment(db)) return undefined;
   if (sandboxPaymentReady()) return "sepay_sandbox" as const;
@@ -123,13 +128,14 @@ function checkoutProvider(
 }
 async function dependencies(tx: Transaction, uid: string) {
   const db = getFirestore();
-  const [stored, policy, tariff, regions, manual, demo] = await tx.getAll(
+  const [stored, policy, tariff, regions, manual, demo, testPolicyDoc] = await tx.getAll(
     db.doc(`carts/${uid}`),
     db.doc("settings/upfrontCheckout"),
     db.doc("shippingRatePublic/current"),
     db.doc("settings/purchaseRegions"),
     db.doc(manualConfigPath),
     db.doc("settings/purchaseDemo"),
+    db.doc("settings/productionTest"),
   );
   const cart: Cart = stored.exists
     ? cartSchema.parse(stored.data())
@@ -161,9 +167,11 @@ async function dependencies(tx: Transaction, uid: string) {
       ),
     );
   }
-  const config = manualPurchaseConfigSchema.safeParse(manual.data()?.config);
+  const testPolicy = productionTestEnvironment(db) ? admitProductionTestPolicy(testPolicyDoc.data(), uid) : null;
+  const config = manualPurchaseConfigSchema.safeParse(productionTestCommandAdmissionRequired() ? undefined : manual.data()?.config);
   return {
     cart,
+    testPolicy,
     policy: config.success
       ? manualPolicy(config.data, manual.data()?.version)
       : policy.data(),
@@ -172,6 +180,7 @@ async function dependencies(tx: Transaction, uid: string) {
       db,
       config.success,
       demo.data()?.enabled === true,
+      testPolicy,
     ),
     tariff: tariff.data(),
     regions: regions.data(),
@@ -318,6 +327,7 @@ export const purchaseCheckout = onCall(options, async (req) => {
             );
           return previous.data()?.result;
         }
+        await assertAskSandboxMutation(req, tx, db, uid);
         const consumeRisk = riskAction
           ? await readRiskGrant(tx, admission, riskAction)
           : () => {};
@@ -328,13 +338,16 @@ export const purchaseCheckout = onCall(options, async (req) => {
               purchaseUnavailableMessage,
             );
           const ref = db.doc(`carts/${uid}`);
-          const [stored, pricing, manual] = await tx.getAll(
+          const [stored, pricing, manual, testPolicyDoc] = await tx.getAll(
             ref,
             db.doc("settings/upfrontCheckout"),
             db.doc(manualConfigPath),
+            db.doc("settings/productionTest"),
           );
+          if (productionTestCommandAdmissionRequired() && (!productionTestEnvironment(db) || !admitProductionTestPolicy(testPolicyDoc.data(), uid)))
+            throw new HttpsError("failed-precondition", "Kênh thử chưa khả dụng.");
           const config = manualPurchaseConfigSchema.safeParse(
-            manual.data()?.config,
+            productionTestCommandAdmissionRequired() ? undefined : manual.data()?.config,
           );
           if (
             config.success &&
@@ -467,6 +480,10 @@ export const purchaseCheckout = onCall(options, async (req) => {
                 ? { state: "included" }
                 : legacyShippingSnapshot(dep, input.shipping),
             });
+          if (productionTestEnvironment(db)) {
+            if (!dep.testPolicy) throw new HttpsError("failed-precondition", "Kênh thử chưa khả dụng.");
+            Object.assign(built.snapshot, productionTestProvenance(dep.testPolicy, id));
+          }
           const previewHash = hash(built.snapshot),
             result = { ...built.snapshot, previewHash };
           tx.create(db.doc(`purchasePreviews/${id}`), {
@@ -511,6 +528,12 @@ export const purchaseCheckout = onCall(options, async (req) => {
                   : undefined,
               ),
         });
+        const provenance = purchaseExecutionProvenance(p);
+        if (productionTestEnvironment(db)) {
+          if (!provenance || !dep.testPolicy || provenance.executionPolicyVersion !== dep.testPolicy.version)
+            throw new HttpsError("failed-precondition", "Kênh thử chưa khả dụng.");
+          Object.assign(built.snapshot, provenance);
+        } else if (provenance) throw new HttpsError("permission-denied", "Kênh thử chưa khả dụng.");
         if (
           hash(built.snapshot) !== input.previewHash ||
           dep.policy!.expiresAt <= now
@@ -535,7 +558,7 @@ export const purchaseCheckout = onCall(options, async (req) => {
           state: "pending",
           provider,
           paymentMethod: "BANK_TRANSFER",
-          ...(dep.manual.success
+          ...(provider === "manual" && dep.manual.success
             ? {
                 manualBank: manualBank(dep.manual.data),
                 transferNote: transferNote(p.id),
@@ -561,6 +584,7 @@ export const purchaseCheckout = onCall(options, async (req) => {
           total: p.total,
           provider,
           paymentMethod: "BANK_TRANSFER",
+          ...(provenance ?? {}),
         };
         tx.create(operation, { hash: inputHash, result, createdAt: now });
         return result;
@@ -665,10 +689,11 @@ export const purchaseBalanceCheckout = onCall(options, async (req) => {
       );
     const orderId =
       input.action === "preview" ? input.orderId : preview!.sourceOrderId;
-    const [stored, manual, demo] = await Promise.all([
+    const [stored, manual, demo, testPolicyDoc] = await Promise.all([
       tx.get(db.doc(`orders/${orderId}`)),
       tx.get(db.doc(manualConfigPath)),
       tx.get(db.doc("settings/purchaseDemo")),
+      tx.get(db.doc("settings/productionTest")),
     ]);
     const order = stored.data() as Order | undefined;
     if (!order || order.ownerId !== uid || !order.upfront || !order.checkoutId)
@@ -684,6 +709,14 @@ export const purchaseBalanceCheckout = onCall(options, async (req) => {
         "failed-precondition",
         "Chi phí cuối cần được duyệt trước khi thanh toán thêm.",
       );
+    const testPolicy = productionTestEnvironment(db)
+      ? admitProductionTestPolicy(testPolicyDoc.data(), uid)
+      : null;
+    const orderProvenance = purchaseExecutionProvenance(order);
+    if (productionTestEnvironment(db) && (!testPolicy || !orderProvenance))
+      throw new HttpsError("failed-precondition", "Kênh thử chưa khả dụng.");
+    if (orderProvenance && !productionTestEnvironment(db))
+      throw new HttpsError("permission-denied", "Kênh thử chưa khả dụng.");
     const target = purchaseBalanceTarget(order);
     const due = Math.max(0, target.total - order.collected + order.refunded);
     if (!due)
@@ -702,11 +735,22 @@ export const purchaseBalanceCheckout = onCall(options, async (req) => {
           "failed-precondition",
           "Thanh toán ban đầu chưa được xác minh.",
         );
+      const originalProvenance = purchaseExecutionProvenance(original);
+      if (
+        productionTestEnvironment(db) &&
+        (!originalProvenance ||
+          !orderProvenance ||
+          original.provider !== "sepay_sandbox" ||
+          JSON.stringify(originalProvenance) !==
+            JSON.stringify(orderProvenance))
+      )
+        throw new HttpsError("failed-precondition", "Chưa khớp phân bổ đơn.");
       const line = original.lines.find((l) => l.orderId === orderId);
       if (!line)
         throw new HttpsError("failed-precondition", "Chưa khớp phân bổ đơn.");
       const id = randomUUID();
       const snapshot: CheckoutSnapshot = {
+        ...(orderProvenance ?? {}),
         id,
         ownerId: uid,
         version: 1,
@@ -762,11 +806,14 @@ export const purchaseBalanceCheckout = onCall(options, async (req) => {
         "aborted",
         "Chi phí hoặc tổng quan đã thay đổi. Xem lại trước khi thanh toán.",
       );
-    const config = manualPurchaseConfigSchema.safeParse(manual.data()?.config);
+    const config = manualPurchaseConfigSchema.safeParse(productionTestCommandAdmissionRequired() ? undefined : manual.data()?.config);
+    const provenance = purchaseExecutionProvenance(preview);
+    if (JSON.stringify(provenance) !== JSON.stringify(orderProvenance)) throw new HttpsError("permission-denied", "Kênh thử chưa khả dụng.");
     const provider = checkoutProvider(
       db,
       config.success,
       demo.data()?.enabled === true,
+      testPolicy,
     );
     if (
       !provider ||
@@ -784,7 +831,7 @@ export const purchaseBalanceCheckout = onCall(options, async (req) => {
       state: "pending",
       provider,
       paymentMethod: "BANK_TRANSFER",
-      ...(config.success
+      ...(provider === "manual" && config.success
         ? {
             manualBank: manualBank(config.data),
             transferNote: transferNote(preview!.id),
@@ -806,6 +853,7 @@ export const purchaseBalanceCheckout = onCall(options, async (req) => {
       total: due,
       provider,
       paymentMethod: "BANK_TRANSFER",
+      ...(provenance ?? {}),
     };
     tx.create(op, { hash: inputHash, result, createdAt: now });
     return result;
@@ -817,14 +865,16 @@ export const purchaseCheckoutSetup = onCall(options, async (req) => {
     db = getFirestore();
   return db.runTransaction(async (tx) => {
     await unlocked(tx, uid);
-    const [regions, policy, tariff, manual, demo] = await Promise.all([
+    const [regions, policy, tariff, manual, demo, testPolicyDoc] = await Promise.all([
       tx.get(db.doc("settings/purchaseRegions")),
       tx.get(db.doc("settings/upfrontCheckout")),
       tx.get(db.doc("shippingRatePublic/current")),
       tx.get(db.doc(manualConfigPath)),
       tx.get(db.doc("settings/purchaseDemo")),
+      tx.get(db.doc("settings/productionTest")),
     ]);
-    const config = manualPurchaseConfigSchema.safeParse(manual.data()?.config);
+    const testPolicy = productionTestEnvironment(db) ? admitProductionTestPolicy(testPolicyDoc.data(), uid) : null;
+    const config = manualPurchaseConfigSchema.safeParse(productionTestCommandAdmissionRequired() ? undefined : manual.data()?.config);
     const parsed = checkoutPolicySchema.safeParse(
         config.success
           ? manualPolicy(config.data, manual.data()?.version)
@@ -835,9 +885,10 @@ export const purchaseCheckoutSetup = onCall(options, async (req) => {
       reference = !tariff.exists && purchaseDemoEnvironment(db);
     return {
       paymentCapabilities: paymentCapabilities(
-        checkoutProvider(db, config.success, demo.data()?.enabled === true) ??
+        checkoutProvider(db, config.success, demo.data()?.enabled === true, testPolicy) ??
           "unavailable",
       ),
+      ...(testPolicy ? { executionMode: "production_test", executionPolicyVersion: testPolicy.version } : {}),
       regions: regions.data()?.provinces ?? [],
       pricing:
         parsed.success &&

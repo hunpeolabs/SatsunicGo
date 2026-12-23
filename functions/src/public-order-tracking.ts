@@ -13,8 +13,6 @@ import {
   projectPublicTracking,
 } from "../../packages/domain/public-order-tracking";
 import { validTrackingId } from "../../packages/domain/order-tracking";
-import { prepareRiskAdmission, readRiskGrant, readRiskPolicy, riskDigest, riskFailure, riskTransport, type RiskAdmission } from "./security/risk-admission";
-import { guestRiskPrincipal } from "./security/risk-challenge";
 const key = defineSecret("GUEST_TRACKING_QUOTA_KEY");
 const options = {
   region: "asia-southeast1",
@@ -54,7 +52,7 @@ export async function admitGuestTracking(
   // rawRequest.ip is framework-derived; forwarded headers and payload identities ignored.
   const ip = identity ?? req.rawRequest?.ip ?? "unknown";
   const bucket = sign(`${scope}:${window}:${ip}`);
-  return db.runTransaction(async (tx) => {
+  await db.runTransaction(async (tx) => {
     const ref = db.doc(`guestTrackingQuotas/${bucket}`),
       global = db.doc(`guestTrackingQuotas/${scope}-${window}`);
     const [quota, total] = await Promise.all([tx.get(ref), tx.get(global)]);
@@ -88,7 +86,6 @@ export async function admitGuestTracking(
       count: totalCount + 1,
       expiresAt: Timestamp.fromMillis(now + 120000),
     });
-    return clientCount;
   });
 }
 export const publicOrderTracking = onCall(options, async (req) => {
@@ -97,27 +94,14 @@ export const publicOrderTracking = onCall(options, async (req) => {
     "X-Robots-Tag": "noindex, nofollow",
     "Referrer-Policy": "no-referrer",
   });
-  const pressure = await admitGuestTracking(req);
-  const transport = riskTransport(req.data);
+  await admitGuestTracking(req);
   const parsed = z
     .object({ code: publicTrackingCode })
     .strict()
-    .safeParse(transport.business);
+    .safeParse(req.data);
   if (!parsed.success) throw unavailable();
   const db = getFirestore(),
     hash = digest(parsed.data.code);
-  const policy = await readRiskPolicy();
-  let admission: RiskAdmission | undefined;
-  let recent: { id: string; policy: number } | undefined;
-  let recentId: string | undefined;
-  if (policy && policy.actions.guest_tracking !== "off") {
-    const principal = guestRiskPrincipal(req);
-    recentId = `guest-recent-${riskDigest({ principal, code: hash })}`;
-    const marker = await db.doc(`riskGrants/${recentId}`).get();
-    if (policy.actions.guest_tracking === "challenge" && pressure < 6 && marker.get("policy") === policy.version && marker.get("expiresAt") > Date.now())
-      recent = { id: recentId, policy: policy.version };
-    else admission = await prepareRiskAdmission(principal, "guest_tracking", parsed.data, transport.risk);
-  }
   const result = await db.runTransaction(async (tx) => {
     const share = await tx.get(db.doc(`guestTrackingCodes/${hash}`));
     const s = share.data();
@@ -163,9 +147,8 @@ export const publicOrderTracking = onCall(options, async (req) => {
         ),
       ),
     ]);
-    let visible;
     try {
-      visible = projectPublicTracking({
+      return projectPublicTracking({
         orderId: s.orderId,
         order: o,
         allocation: allocation.data(),
@@ -177,16 +160,6 @@ export const publicOrderTracking = onCall(options, async (req) => {
     } catch {
       return null;
     }
-    if (recent) {
-      const [marker, settings] = await tx.getAll(db.doc(`riskGrants/${recent.id}`), db.doc("settings/riskAdmission"));
-      if (marker.get("expiresAt") <= Date.now() || marker.get("policy") !== recent.policy || settings.get("version") !== recent.policy || settings.get("expiresAt") <= Date.now()) throw riskFailure("RISK_TOKEN_REQUIRED");
-    }
-    if (admission && recentId) {
-      const consume = await readRiskGrant(tx, admission, "guest_tracking");
-      consume();
-      tx.set(db.doc(`riskGrants/${recentId}`), { kind: "guest-read", policy: admission.policy, expiresAt: Date.now() + 600000, deleteAfter: Timestamp.fromMillis(Date.now() + 86400000) });
-    }
-    return visible;
   });
   if (!result) throw unavailable();
   return result;
@@ -245,7 +218,13 @@ export const managePublicTrackingCode = onCall(options, async (req) => {
     if (previous.exists) {
       if (previous.get("fingerprint") !== fingerprint)
         throw new HttpsError("already-exists", "Mã thao tác đã được sử dụng.");
-      if (d.action === "issue" && access.get("activeHash") !== hash)
+      // A replay acknowledges the current capability state, never an older
+      // revoke after another window has issued a replacement.
+      if (
+        d.action === "issue"
+          ? access.get("activeHash") !== hash
+          : access.get("activeHash") !== null
+      )
         throw new HttpsError(
           "failed-precondition",
           "Mã đã được thay thế hoặc thu hồi.",

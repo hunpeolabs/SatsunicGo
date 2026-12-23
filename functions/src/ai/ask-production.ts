@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { warn } from "firebase-functions/logger";
 import { z } from "zod";
 
-// Reviewed 2026-10-10: standard Vertex text input $0.10/M; output incl.
+// Reviewed 2026-10-17: standard Vertex text input $0.10/M; output incl.
 // reasoning $0.40/M. At 100,000 VND/USD, max 10k+800 costs 132 VND.
 // 1,000 VND/attempt reserves >7x that envelope; never release uncertainty.
 // Model retires Oct 20. This short activation expires well before retirement.
@@ -17,11 +17,11 @@ export const customerAiLimits = Object.freeze({
   maxOutputTokens: 800,
   reserveVnd: 1000,
   maxBudgetVnd: 50000,
-  perUserBudgetVnd: 5000,
+  perUserBudgetVnd: 20000,
   globalPerMinute: 10,
-  userPerMinute: 2,
+  userPerMinute: 6,
   windowMs: 86400000,
-  pricingExpiresAt: Date.parse("2026-10-12T00:00:00Z"),
+  pricingExpiresAt: Date.parse("2026-10-19T00:00:00Z"),
 });
 export const customerAiPolicySchema = z
   .object({
@@ -181,6 +181,56 @@ export function customerAiRequest(
       candidateCount: 1,
       maxOutputTokens: customerAiLimits.maxOutputTokens,
       responseMimeType: "application/json",
+      // Constrain generation to the existing answer contract. Server-side Zod,
+      // provenance and action/draft checks remain authoritative after generation.
+      responseSchema: {
+        type: "OBJECT",
+        required: [
+          "language",
+          "title",
+          "paragraphs",
+          "bullets",
+          "sourceIds",
+          "action",
+        ],
+        properties: {
+          language: { type: "STRING", enum: ["vi", "en"] },
+          title: { type: "STRING" },
+          paragraphs: {
+            type: "ARRAY",
+            items: { type: "STRING" },
+            minItems: 1,
+            maxItems: 6,
+          },
+          bullets: { type: "ARRAY", items: { type: "STRING" }, maxItems: 8 },
+          sourceIds: { type: "ARRAY", items: { type: "STRING" }, maxItems: 8 },
+          action: { type: "STRING", enum: ["request", "workflow"] },
+          followUp: { type: "STRING" },
+          draft: {
+            type: "OBJECT",
+            required: ["market", "items", "notes"],
+            properties: {
+              market: { type: "STRING", enum: ["US", "JP", "KR"] },
+              items: {
+                type: "ARRAY",
+                minItems: 1,
+                maxItems: 30,
+                items: {
+                  type: "OBJECT",
+                  required: ["name", "quantity", "variant"],
+                  properties: {
+                    name: { type: "STRING" },
+                    quantity: { type: "INTEGER", minimum: 1, maximum: 100 },
+                    variant: { type: "STRING" },
+                    url: { type: "STRING" },
+                  },
+                },
+              },
+              notes: { type: "STRING" },
+            },
+          },
+        },
+      },
       thinkingConfig: { thinkingBudget: 0 },
     },
   });
@@ -190,7 +240,10 @@ export function customerAiRequest(
     maximumBytes > 100000 ||
     Buffer.byteLength(body) > maximumBytes
   )
-    throw new HttpsError("invalid-argument", "Nội dung quá dài. Anh/chị vui lòng rút gọn câu hỏi.");
+    throw new HttpsError(
+      "invalid-argument",
+      "Nội dung quá dài. Anh/chị vui lòng rút gọn câu hỏi.",
+    );
   return body;
 }
 export async function customerAiConfigured() {
@@ -262,7 +315,10 @@ export async function generateCustomerAi(
   const body = await build(count);
   if (countedBody !== body) await count(body, signal);
   if (totalTokens > customerAiLimits.maxInputTokens)
-    throw new HttpsError("invalid-argument", "Nội dung quá dài. Anh/chị vui lòng rút gọn câu hỏi.");
+    throw new HttpsError(
+      "invalid-argument",
+      "Nội dung quá dài. Anh/chị vui lòng rút gọn câu hỏi.",
+    );
   // Stable opaque identity makes transport replay of an identical turn fail closed.
   const operation = createHash("sha256")
     .update(JSON.stringify([uid, sessionId, body]))
@@ -377,29 +433,37 @@ export async function generateCustomerAi(
       usageMetadata: z.object({
         promptTokenCount: z.number().int().nonnegative().max(10000),
         candidatesTokenCount: z.number().int().nonnegative().max(800),
-        thoughtsTokenCount: z.number().int().nonnegative().max(0).optional(),
+        thoughtsTokenCount: z.number().int().nonnegative().max(800).optional(),
+        toolUsePromptTokenCount: z.literal(0).optional(),
         totalTokenCount: z.number().int().nonnegative().max(10800),
         cachedContentTokenCount: z.number().int().nonnegative().optional(),
       }),
     })
     .parse(await boundedJson(response));
+  const usage = payload.usageMetadata;
+  // Thinking counters share the existing output envelope; they are not free
+  // tokens and must never expand the reservation's reviewed maximum.
+  const outputTokens =
+    usage.candidatesTokenCount + (usage.thoughtsTokenCount ?? 0);
   if (
-    payload.usageMetadata.totalTokenCount !==
-    payload.usageMetadata.promptTokenCount +
-      payload.usageMetadata.candidatesTokenCount
+    outputTokens > customerAiLimits.maxOutputTokens ||
+    usage.totalTokenCount !== usage.promptTokenCount + outputTokens
   )
     throw unavailable();
   await attempt.update({
     state: "provider-answered",
     usage: payload.usageMetadata,
   });
-  return {
-    value: JSON.parse(
+  let value: unknown;
+  try {
+    value = JSON.parse(
       payload.candidates[0].content.parts.map((p) => p.text).join(""),
-    ) as unknown,
-    operation,
-    policyVersion: initial.version,
-  };
+    );
+  } catch (error) {
+    warn("ask-answer-rejected", { reason: "answer-json" });
+    throw error;
+  }
+  return { value, operation, policyVersion: initial.version };
 }
 export async function completeCustomerAiAnswer(
   uid: string,

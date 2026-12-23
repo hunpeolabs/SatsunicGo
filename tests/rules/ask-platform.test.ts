@@ -208,7 +208,7 @@ test("chat compound edit and natural submission execute real draft/order handler
     request(uid, { ...data(conversationId), payload: initial }),
   );
   const edit = chatDraftChange(
-    "mình lấy 2 cái, size M, mua từ Nhật nhé",
+    "mình lấy 2 cái, size M, mua từ Mỹ nhé",
     initial,
   );
   if (edit?.kind !== "updated") throw Error("Expected explicit edit");
@@ -240,7 +240,7 @@ test("chat compound edit and natural submission execute real draft/order handler
   expect(orders.docs[0].data()).toMatchObject({
     stage: "REQUESTED",
     collected: 0,
-    market: "JP",
+    market: "US",
     items: [{ quantity: 2, variant: "M" }],
   });
   expect(orders.docs[0].data().quote).toBeUndefined();
@@ -280,7 +280,7 @@ test("catalog chat uses authoritative price, creates once on replay and validate
     title: "Synthetic chat catalog",
     slug: productId,
     status: "published",
-    market: "JP",
+    market: "US",
     version: 3,
     orderable: true,
     listedPrice: 200000,
@@ -386,7 +386,7 @@ test("catalog chat old product version cannot create an order after a price chan
       title: "Synthetic changed price",
       slug: productId,
       status: "published",
-      market: "JP",
+      market: "US",
       version: 4,
       orderable: true,
       listedPrice: 250000,

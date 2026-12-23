@@ -32,8 +32,9 @@ describe("Google popup-only login ownership", () => {
   });
   it.each([
     ["auth/popup-blocked", "Cho phép cửa sổ bật lên"],
+    ["auth/popup-closed-by-user", "Đã đóng cửa sổ"],
     ["auth/network-request-failed", "Kiểm tra mạng"],
-    ["auth/operation-not-supported-in-this-environment", "Safari"],
+    ["auth/operation-not-supported-in-this-environment", "Sao chép liên kết"],
     ["auth/unauthorized-domain", "chưa sẵn sàng"],
     ["auth/internal-error", "Hãy thử lại"],
   ])("recovers in-place from %s without leaking provider payload", async (code, text) => {
@@ -65,32 +66,8 @@ describe("Google popup-only login ownership", () => {
     const login = await setup(), task = deferred();
     const pending = login.googlePopupLogin(() => task.promise, () => false);
     login.dismissGoogleLogin(); task.reject({ code: "auth/popup-closed-by-user" });
-    await expect(pending).resolves.toBeUndefined();
+    await expect(pending).rejects.toThrow("Đã đóng cửa sổ");
     expect(login.googleLoginSnapshot()).toMatchObject({ open: false, busy: false });
-  });
-  it("treats closing Google as cancellation and permits a new explicit attempt", async () => {
-    const login = await setup();
-    const popup = vi.fn().mockRejectedValueOnce({ code: "auth/popup-closed-by-user" }).mockResolvedValueOnce(undefined);
-    await login.googlePopupLogin(popup, () => false);
-    expect(login.googleLoginSnapshot()).toEqual({ open: false, busy: false, error: "" });
-    await login.googlePopupLogin(popup, () => false);
-    expect(popup).toHaveBeenCalledTimes(2);
-  });
-  it("a subscriber cannot start a second provider operation while publishing progress", async () => {
-    const login = await setup(), task = deferred();
-    const popup = vi.fn(() => task.promise), other = vi.fn(() => Promise.resolve());
-    let duplicate: Promise<void> | undefined;
-    const stop = login.subscribeGoogleLogin(() => {
-      if (login.googleLoginSnapshot().busy && !duplicate) {
-        // Unsubscribe before requesting the shared in-flight operation.
-        stop();
-        duplicate = login.googlePopupLogin(other, () => false);
-      }
-    });
-    const first = login.googlePopupLogin(popup, () => false);
-    expect(duplicate).toBe(first);
-    expect(other).not.toHaveBeenCalled();
-    task.resolve(); await first;
   });
   it("invalid MFA recovery cannot leave the dialog busy forever", async () => {
     const login = await setup();

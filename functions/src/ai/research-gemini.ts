@@ -58,8 +58,10 @@ export async function geminiResearch(
     uri: string,
     signal: AbortSignal,
   ) => Promise<string | null>,
-  demo?: DemoResearchAdmission,
+  demoOrRecheck?: DemoResearchAdmission | (() => Promise<void>),
 ) {
+  const demo = typeof demoOrRecheck === "function" ? undefined : demoOrRecheck;
+  const recheck = typeof demoOrRecheck === "function" ? demoOrRecheck : undefined;
   if (demo) assertDemoResearch(demo);
   const limits = demo
     ? { ...researchGeminiLimits, pricingExpiresAt: demo.expiresAt }
@@ -117,7 +119,8 @@ export async function geminiResearch(
   if (Buffer.byteLength(serialized, "utf8") > 12000)
     throw Error("RESEARCH_INPUT_TOO_LARGE");
   const base = `https://${limits.location}-aiplatform.googleapis.com/v1/projects/${limits.project}/locations/${limits.location}/publishers/google/models/${limits.model}`;
-  const currentAdmission = () => {
+  const currentAdmission = async () => {
+    await recheck?.();
     signal.throwIfAborted();
     if (demo) assertDemoResearch(demo);
     if (Date.now() >= limits.pricingExpiresAt || Date.now() >= p.expiresAt)
@@ -125,16 +128,16 @@ export async function geminiResearch(
   };
   signal.throwIfAborted();
   await reserve();
-  currentAdmission();
+  await currentAdmission();
   const count = z
     .object({
       totalTokens: z.number().int().positive().max(limits.inputTokens),
     })
     .passthrough()
     .parse(await send(`${base}:countTokens`, serialized, signal));
-  currentAdmission();
+  await currentAdmission();
   const response = await send(`${base}:generateContent`, serialized, signal);
-  currentAdmission();
+  await currentAdmission();
   const usage = z
     .object({
       usageMetadata: z

@@ -60,7 +60,7 @@ beforeAll(async () => {
       title: "Synthetic cart107",
       slug: productId,
       status: "published",
-      market: "JP",
+      market: "US",
       version: 1,
       orderable: true,
       listedPrice: 650000,

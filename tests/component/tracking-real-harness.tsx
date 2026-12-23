@@ -16,7 +16,7 @@ import {
 } from "./tracking-real-sdk";
 import axe from "guest-qa-axe";
 import "../../src/styles/global.css";
-import "../../src/features/commerce-admin/integrated-workspace.css";
+import "../../src/features/crm/Workspace.css";
 function Harness() {
   const [ready, setReady] = useState(false),
     [version, setVersion] = useState(1),

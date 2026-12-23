@@ -5,7 +5,11 @@ import {
 } from "../notifications/NotificationPreferences";
 import { useNotificationPreferences } from "../notifications/use-notification-preferences";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  PurchaseLink as Link,
+  usePurchaseNavigate as useNavigate,
+  usePurchaseSearchParams as useSearchParams,
+} from "./purchase-navigation";
 import type { User } from "firebase/auth";
 import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { callService, db } from "../../shared/firebase";
@@ -868,6 +872,28 @@ export function PurchaseCheckout({
                     Boolean(pending.current) ||
                     !setup?.regions.length ||
                     !enabledPaymentMethods.length
+                  }
+                >
+                  {busy ? "Đang kiểm tra…" : "Xem tổng quan →"}
+                </button>
+              </div>
+            )}
+            {step === 1 && (
+              <div className="purchaseOverviewAction">
+                <p className="purchaseValidationSummary" role="status">
+                  {Object.keys(fieldErrors).length > 0
+                    ? "Kiểm tra các ô được đánh dấu để tiếp tục."
+                    : ""}
+                </p>
+                <button
+                  type="submit"
+                  form="purchaseRecipientForm"
+                  className="primary"
+                  disabled={
+                    busy ||
+                    cached ||
+                    Boolean(pending.current) ||
+                    !setup?.regions.length
                   }
                 >
                   {busy ? "Đang kiểm tra…" : "Xem tổng quan →"}

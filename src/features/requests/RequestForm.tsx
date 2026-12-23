@@ -1,3 +1,4 @@
+import { usePurchaseBusy } from "../cart/purchase-navigation";
 import { isKnownRiskRejection } from "../../shared/risk-client";
 import {
   isPurchaseMarketActive,
@@ -314,12 +315,33 @@ export function RequestForm({
     }
   }, [user?.uid]);
   useEffect(() => {
+    // The guest form now stays mounted on login. Re-admit private recovery
+    // state without replacing the person's in-progress fields or images.
+    if (!user) return;
+    try {
+      setLegacyPending(
+        Boolean(sessionStorage.getItem(`request-pending:${user.uid}`)),
+      );
+      const stored = sessionStorage.getItem(`request-cart-pending:${user.uid}`);
+      const recovered = pendingFor(user.uid);
+      setPendingUnreadable(Boolean(stored && !recovered));
+      if (recovered) {
+        attemptRef.current = recovered;
+        setAttempt(recovered);
+        setStep(2);
+      }
+    } catch {
+      setPendingUnreadable(true);
+    }
+  }, [user?.uid]);
+  useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
   const frozen = busy || imageReading || Boolean(attempt && !attempt.orderId);
+  usePurchaseBusy(busy || imageReading);
   function payload() {
     return {
       market,

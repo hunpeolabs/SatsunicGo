@@ -1,8 +1,9 @@
 import { privacyIntro, privacySections } from "./privacy-content";
 import { restrictedBody } from "./restricted-content";
 export const purchaseTerms = {
-  title: "Điều khoản mua hộ",
-  intro: "Những điều bạn cần biết về thanh toán, đổi trả và hoàn tiền.",
+  title: "Điều khoản mua hộ, đổi trả và hoàn tiền",
+  intro:
+    "Kiểm tra sản phẩm, quy cách và số tiền trước khi thanh toán. Khi cần hủy đơn, đổi trả hoặc hoàn tiền, gửi yêu cầu tại mục Hỗ trợ kèm mã đơn để SatsunicGo đối chiếu và thông báo phương án xử lý.",
   sections: [
     {
       id: "listed-products",
@@ -16,8 +17,13 @@ export const purchaseTerms = {
     },
     {
       id: "returns-and-refunds",
-      title: "Đổi trả, hủy đơn và hoàn tiền",
-      body: "Các điều kiện này chưa được duyệt. SatsunicGo cần hoàn tất và công bố điều khoản trước khi nhận giao dịch thực tế.",
+      title: "Xác nhận và thực hiện hoàn tiền",
+      body: "Số tiền hoàn được đối chiếu với khoản đã nhận, phần đơn được hủy hoặc trả và các khoản hoàn trước đó. Khi cần nhận lại hàng, SatsunicGo sẽ kiểm tra tình trạng hàng trước khi xác nhận số tiền cuối cùng. Bạn được thông báo rõ số tiền, căn cứ tính, chi phí đã đồng ý nếu có, phương thức và thời gian dự kiến hoàn của từng trường hợp. Yêu cầu đang được xử lý chưa có nghĩa tiền đã chuyển. Sau khi thực hiện hoàn tiền, SatsunicGo sẽ cung cấp thông tin đối chiếu; thời điểm tiền vào tài khoản còn phụ thuộc ngân hàng hoặc đơn vị thanh toán. Nếu quá thời gian đã được thông báo mà chưa nhận tiền, hãy liên hệ Hỗ trợ kèm mã đơn để kiểm tra.",
+    },
+    {
+      id: "support-and-rights",
+      title: "Gửi yêu cầu và bảo vệ thông tin",
+      body: "Đăng nhập và mở mục Hỗ trợ để gửi mã đơn, sản phẩm liên quan và phương án bạn mong muốn. Nhân viên sẽ yêu cầu bổ sung thông tin cần thiết trong quá trình đối chiếu. Chỉ cung cấp thông tin nhận tiền qua kênh hỗ trợ được xác nhận; không gửi mật khẩu, mã OTP hoặc thông tin thẻ đầy đủ. Các điều khoản này không loại trừ quyền khiếu nại, yêu cầu bồi thường hoặc quyền khác của người tiêu dùng theo pháp luật áp dụng.",
     },
   ],
 };

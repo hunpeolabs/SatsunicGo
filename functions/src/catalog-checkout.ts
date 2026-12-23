@@ -1,7 +1,6 @@
-import {
-  isPurchaseMarketActive,
-  purchaseUnavailableMessage,
-} from "../../packages/domain/service-availability";
+import { rejectLegacyRiskWrite } from "./security/risk-admission";
+import { isPurchaseMarketActive, purchaseUnavailableMessage } from "../../packages/domain/service-availability";
+import { assertAskSandboxMutation } from "./production-test-commands";
 import { createHash, randomUUID } from "node:crypto";
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -12,7 +11,11 @@ import {
 } from "../../packages/domain/catalog-checkout";
 import { normalizeCustomerName } from "../../packages/domain/crm";
 import { requireVerifiedGoogle } from "./auth/guards";
-import { rejectLegacyRiskWrite } from "./security/risk-admission";
+import {
+  admitProductionTestPolicy,
+  productionTestEnvironment,
+  productionTestProvenance,
+} from "./production-test-policy";
 
 const checkoutSchema = catalogSelectionSchema
   .extend({ operationId: z.string().uuid() })
@@ -54,15 +57,33 @@ export const catalogCheckout = onCall(
           throw new HttpsError("already-exists", "Mã đặt mua đã được sử dụng.");
         return previous.data()?.result;
       }
-      const manual = await tx.get(db.doc("settings/manualPurchase"));
-      if (manual.exists || process.env.FUNCTIONS_EMULATOR !== "true")
+      await assertAskSandboxMutation(req, tx, db, uid);
+      const testEnvironment = productionTestEnvironment(db);
+      const testPolicy = testEnvironment
+        ? admitProductionTestPolicy(
+            (await tx.get(db.doc("settings/productionTest"))).data(),
+            uid,
+          )
+        : null;
+      if (
+        process.env.PURCHASE_PRODUCTION_TEST_ARTIFACT === "v1" &&
+        (!testEnvironment || !testPolicy)
+      )
         throw new HttpsError(
           "failed-precondition",
-          "Thêm sản phẩm vào giỏ để tính phí và thanh toán chuyển khoản.",
+          "Không thể đặt mua lúc này.",
+          { reason: "PRODUCTION_TEST_NOT_ADMITTED" },
         );
+      if (!testPolicy && (process.env.FUNCTIONS_EMULATOR !== "true" || (await tx.get(db.doc("settings/manualPurchase"))).exists))
+        throw new HttpsError("failed-precondition", "Thêm sản phẩm vào giỏ để tính phí và thanh toán chuyển khoản.");
       await rejectLegacyRiskWrite(tx, "purchase_commit");
-      if (!isPurchaseMarketActive(product.data()?.market))
-        throw new HttpsError("failed-precondition", purchaseUnavailableMessage);
+      if (!isPurchaseMarketActive(product.data()?.market)) throw new HttpsError("failed-precondition", purchaseUnavailableMessage);
+      const execution = testPolicy
+        ? {
+            ...productionTestProvenance(testPolicy, s.operationId),
+            testMode: true as const,
+          }
+        : {};
       let order;
       try {
         order = createCatalogOrder(product.data(), sWithoutOperation(s), {
@@ -81,9 +102,15 @@ export const catalogCheckout = onCall(
           "Sản phẩm hoặc lựa chọn này chưa thể đặt mua. Kiểm tra lại danh mục.",
         );
       }
-      const result = { id: ref.id, version: 1, total: order.finalTotal };
-      tx.create(ref, order);
+      const result = {
+        id: ref.id,
+        version: 1,
+        total: order.finalTotal,
+        ...execution,
+      };
+      tx.create(ref, { ...order, ...execution });
       tx.create(ref.collection("acceptances").doc("catalog"), {
+        ...execution,
         acceptedAt: now,
         acceptedBy: uid,
         catalogSnapshot: order.catalogSnapshot,
@@ -104,18 +131,21 @@ export const catalogCheckout = onCall(
           changedAt: now,
         });
       }
-      tx.create(op, { hash, result, createdAt: now });
+      tx.create(op, { ...execution, hash, result, createdAt: now });
       tx.create(ref.collection("timeline").doc(), {
+        ...execution,
         action: "catalogCheckout",
         createdAt: now,
       });
       tx.create(db.collection("auditEvents").doc(), {
+        ...execution,
         actor: uid,
         action: "catalogCheckout",
         resourceId: ref.id,
         createdAt: now,
       });
       tx.create(db.collection("outboxJobs").doc(), {
+        ...execution,
         ownerId: uid,
         orderId: ref.id,
         action: "catalogCheckout",

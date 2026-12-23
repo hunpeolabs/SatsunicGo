@@ -1,25 +1,29 @@
 import { timingSafeEqual, createHash } from "node:crypto";
+import { warn } from "firebase-functions/logger";
+import { z } from "zod";
 import { defineSecret } from "firebase-functions/params";
 import { SePayPgClient } from "sepay-pg-node";
 import {
   SEPAY_CHECKOUT_URL,
   SEPAY_MERCHANT,
   admitSePayForm,
+  sepayInvoiceSchema,
   type SePayIntent,
 } from "../../../packages/domain/purchase-sepay";
 import { purchaseDemoEnvironment } from "../purchase-environment";
+import {
+  sepayArtifactEnvironment,
+  productionTestEnvironment,
+} from "../production-test-policy";
+import { purchaseExecutionProvenance } from "../../../packages/domain/purchase-checkout";
 
 // defineSecret registers deploy-time params even when no endpoint binds them.
-const localSecrets =
-  process.env.FUNCTIONS_EMULATOR === "true" &&
-  process.env.GCLOUD_PROJECT === "demo-satsunicgo" &&
-  (process.env.GOOGLE_CLOUD_PROJECT === undefined ||
-    process.env.GOOGLE_CLOUD_PROJECT === "demo-satsunicgo");
-export const sepaySandboxSecret = localSecrets
+const registerSecrets = sepayArtifactEnvironment();
+export const sepaySandboxSecret = registerSecrets
   ? defineSecret("SEPAY_SANDBOX_SECRET_KEY")
   : undefined;
 // IPN authentication is independently configured in the merchant dashboard.
-export const sepaySandboxIpnSecret = localSecrets
+export const sepaySandboxIpnSecret = registerSecrets
   ? defineSecret("SEPAY_SANDBOX_IPN_SECRET_KEY")
   : undefined;
 export const sepaySecrets = [sepaySandboxSecret, sepaySandboxIpnSecret].filter(
@@ -29,7 +33,7 @@ export function sandboxPaymentReady() {
   return (
     !!sepaySandboxSecret &&
     !!sepaySandboxIpnSecret &&
-    purchaseDemoEnvironment() &&
+    (purchaseDemoEnvironment() || productionTestEnvironment()) &&
     process.env.PURCHASE_SEPAY_SANDBOX_ENABLED === "true" &&
     Boolean(process.env.SEPAY_SANDBOX_SECRET_KEY) &&
     Boolean(process.env.SEPAY_SANDBOX_IPN_SECRET_KEY)
@@ -45,7 +49,7 @@ export function authenticSePayIpn(header: unknown, expected: string) {
 }
 export interface SePayAdapter {
   form(intent: SePayIntent): ReturnType<typeof admitSePayForm>;
-  readback(orderId: string): Promise<unknown>;
+  readback(invoice: string): Promise<unknown>;
 }
 export function sandboxAdapter(): SePayAdapter {
   if (!sepaySandboxSecret || !sandboxPaymentReady())
@@ -53,6 +57,69 @@ export function sandboxAdapter(): SePayAdapter {
   // SDK is used only for signing. Its axios API has no default timeout and
   // shares static base URLs, so all readback uses the fixed, bounded client below.
   return createSandboxAdapter(sepaySandboxSecret.value());
+}
+const diagnosticCodes = new Set([
+  "SEPAY_NOT_CONFIGURED",
+  "SEPAY_READBACK_UNAVAILABLE",
+  "SEPAY_BINDING_MISMATCH",
+  "SEPAY_LEASE_LOST",
+  "SEPAY_AMOUNT_INVALID",
+  "SEPAY_DATE_INVALID",
+  "SEPAY_AMBIGUOUS_PAYMENT",
+  "SEPAY_NO_APPROVED_PAYMENT",
+  "SEPAY_EMPTY_TRANSACTIONS",
+  "SEPAY_NO_PAYMENT_TRANSACTION",
+  "SEPAY_NOTICE_TRANSACTION_NOT_FOUND",
+  "SEPAY_MULTIPLE_APPROVED_PAYMENTS",
+  "SEPAY_TRANSACTION_MISMATCH",
+]);
+const diagnosticFields = new Set([
+  "data",
+  "id",
+  "order_id",
+  "order_invoice_number",
+  "order_status",
+  "order_amount",
+  "order_currency",
+  "transactions",
+  "transaction_id",
+  "payment_method",
+  "transaction_type",
+  "transaction_status",
+  "transaction_amount",
+  "transaction_currency",
+  "transaction_date",
+]);
+/** Never return raw provider/SDK exceptions or validation values to logs. */
+export function sepayFailureDiagnostic(error: unknown) {
+  if (error instanceof z.ZodError)
+    return {
+      code: "SEPAY_SCHEMA_INVALID",
+      issueCount: Math.min(error.issues.length, 100),
+      fields: [
+        ...new Set(
+          error.issues
+            .slice(0, 10)
+            .map((issue) =>
+              issue.path
+                .map((part) =>
+                  typeof part === "number"
+                    ? "*"
+                    : typeof part === "string" && diagnosticFields.has(part)
+                      ? part
+                      : "other",
+                )
+                .join("."),
+            ),
+        ),
+      ],
+    };
+  return {
+    code:
+      error instanceof Error && diagnosticCodes.has(error.message)
+        ? error.message
+        : "SEPAY_INTERNAL_FAILURE",
+  };
 }
 /** Injectable only in internal tests; never accepts a client-supplied secret or URL. */
 export function createSandboxAdapter(
@@ -67,13 +134,16 @@ export function createSandboxAdapter(
   });
   return {
     form(intent) {
+      // The injectable signer is shared with unit tests; hosted admission checks
+      // the persisted mode before it reaches this boundary.
       if (
         intent.merchant !== SEPAY_MERCHANT ||
         intent.provider !== "sepay_sandbox" ||
         intent.paymentMethod !== "BANK_TRANSFER"
       )
         throw Error("SEPAY_BINDING_MISMATCH");
-      const base = `http://127.0.0.1:5207/checkout/payment/${intent.checkoutId}`;
+      const provenance = purchaseExecutionProvenance(intent);
+      const base = `${provenance ? "https://satsunicgo.web.app" : "http://127.0.0.1:5207"}/checkout/payment/${intent.checkoutId}`;
       const signed = client.checkout.initOneTimePaymentFields({
         payment_method: "BANK_TRANSFER",
         order_invoice_number: intent.invoice,
@@ -94,18 +164,21 @@ export function createSandboxAdapter(
             String(value),
           ]),
         },
-        { id: intent.checkoutId, total: intent.amount },
+        { id: intent.checkoutId, total: intent.amount, ...(provenance ?? {}) },
       );
     },
-    async readback(orderId) {
-      if (!/^[A-Za-z0-9_-]{1,100}$/.test(orderId))
+    async readback(invoice) {
+      if (!sepayInvoiceSchema.safeParse(invoice).success)
         throw Error("SEPAY_ORDER_INVALID");
       const controller = new AbortController(),
         timer = setTimeout(() => controller.abort(), 10000);
       let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+      let httpStatus: number | null = null,
+        jsonContentType = false;
+      let stage: "transport" | "response" | "body" | "json" = "transport";
       try {
         const response = await transport(
-          `https://pgapi-sandbox.sepay.vn/v1/order/detail/${orderId}`,
+          `https://pgapi-sandbox.sepay.vn/v1/order/detail/${invoice}`,
           {
             method: "GET",
             redirect: "error",
@@ -116,6 +189,11 @@ export function createSandboxAdapter(
             },
           },
         );
+        httpStatus = response.status;
+        jsonContentType = /^application\/json(?:;|$)/i.test(
+          response.headers.get("content-type") ?? "",
+        );
+        stage = "response";
         if (
           !response.ok ||
           !response.body ||
@@ -124,6 +202,7 @@ export function createSandboxAdapter(
           )
         )
           throw Error("SEPAY_READBACK_FAILED");
+        stage = "body";
         reader = response.body.getReader();
         let size = 0;
         const chunks: Uint8Array[] = [];
@@ -134,8 +213,15 @@ export function createSandboxAdapter(
           if (size > 262144) throw Error("SEPAY_RESPONSE_TOO_LARGE");
           chunks.push(part.value);
         }
+        stage = "json";
         return JSON.parse(Buffer.concat(chunks).toString("utf8"));
       } catch {
+        warn("SEPAY_READBACK_DIAGNOSTIC", {
+          stage,
+          httpStatus,
+          jsonContentType,
+          timedOut: controller.signal.aborted,
+        });
         // Never propagate SDK/fetch errors containing headers, URL or raw body.
         throw Error("SEPAY_READBACK_UNAVAILABLE");
       } finally {

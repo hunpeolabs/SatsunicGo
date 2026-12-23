@@ -219,6 +219,7 @@ it("validates explicitly configured listed prices at authorized publication", as
         content: {
           ...write.payload.content,
           listedPrice: 150000,
+          weightLb: 1,
           catalogOptions: ["Blue"],
         },
       },

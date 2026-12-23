@@ -169,10 +169,14 @@ export const stageLabels: Record<Stage, string> = {
   CANCELLED: "Đã hủy",
 };
 export type Order = {
+  executionMode?: "production_test";
+  executionPolicyVersion?: number;
+  testRunId?: string;
+  testMode?: boolean;
   checkoutId?: string;
   orderPricing?: OrderPricing;
   paymentMethod?: "BANK_TRANSFER";
-  paymentProvider?: string;
+  paymentProvider?: "manual" | "sepay_sandbox" | "production_demo" | "demo";
   paymentStatus?: "paid";
   latestReceiptId?: string;
   balanceCheckoutId?: string | null;

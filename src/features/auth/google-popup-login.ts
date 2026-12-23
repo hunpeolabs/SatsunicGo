@@ -1,6 +1,6 @@
 import { loginFeedback } from "./auth-feedback";
 
-type LoginState = { open: boolean; busy: boolean; error: string; browserHelp?: boolean };
+type LoginState = { open: boolean; busy: boolean; error: string };
 let state: LoginState = { open: false, busy: false, error: "" };
 let flight: Promise<void> | null = null;
 const listeners = new Set<() => void>();
@@ -16,16 +16,17 @@ function publish(next: LoginState) {
 export function dismissGoogleLogin() {
   // Dismissal leaves the provider request owned until its actual completion.
   // The Firebase SDK does not expose cancellation of signInWithPopup.
-  publish({ open: false, busy: state.busy, error: "" });
+  publish({ ...state, open: false });
 }
 export function googlePopupLogin(
   popup: () => Promise<unknown>,
   captureChallenge: (error: unknown) => boolean,
 ): Promise<void> {
   if (flight) {
-    if (!state.open) publish({ ...state, open: true });
+    publish({ ...state, open: true });
     return flight;
   }
+  publish({ open: true, busy: true, error: "" });
   // Invoke before any await so Safari receives the original click activation.
   let result: Promise<unknown>;
   try { result = popup(); }
@@ -40,19 +41,11 @@ export function googlePopupLogin(
       publish({ open: false, busy: false, error: "" });
       return;
     }
-    const code = (error as { code?: string } | null)?.code;
     const message = loginFeedback(error);
-    if (code === "auth/popup-closed-by-user") {
-      publish({ open: false, busy: false, error: "" });
-      return;
-    }
-    publish({ ...state, busy: false, error: message,
-      browserHelp: code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment",
-    });
+    publish({ ...state, busy: false, error: message });
     throw Object.assign(new Error(message), {
-      code,
+      code: (error as { code?: string } | null)?.code,
     });
   }).finally(() => { flight = null; });
-  publish({ open: true, busy: true, error: "" });
   return flight;
 }

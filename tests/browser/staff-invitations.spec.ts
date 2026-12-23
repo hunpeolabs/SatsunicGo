@@ -219,7 +219,7 @@ async function harness(page: Page) {
     "../../shared/firebase": "/__staffqa/service.js",
     "../../shared/feedback": "/src/shared/feedback.ts",
     "../../shared/StepForm": "/src/shared/StepForm.tsx",
-    "../commerce-admin/CrmPresentation": "/src/features/commerce-admin/CrmPresentation.tsx",
+    "../crm/CrmPresentation": "/src/features/crm/CrmPresentation.tsx",
     "react-router-dom": dep("react-router-dom"),
     zod: dep("zod"),
   };

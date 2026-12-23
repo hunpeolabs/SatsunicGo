@@ -314,8 +314,7 @@ export function PurchasePayment({
       {checkout?.state !== "paid" && (
         <>
           <header className="purchaseHeader">
-            <h1>Thanh toán đơn hàng</h1>
-            <p>Tiếp tục với đúng lượt thanh toán này để kiểm tra kết quả.</p>
+            <h1>Thanh toán</h1>
           </header>
           <PurchaseJourney current={3} />
         </>
@@ -341,29 +340,81 @@ export function PurchasePayment({
           onDownload={() => void download()}
         />
       ) : (
-        <div className="purchaseCard">
-          <p className="purchaseHint">
-            {checkout.purpose === "balance"
-              ? "Thanh toán thêm"
-              : "Thanh toán ban đầu"}{" "}
-            · mã {checkout.id}
-          </p>
-          <div className="purchaseTotal">
-            <p>{money(checkout.total)}</p>
+        <div className="purchaseCard" data-payment-state={checkout.state}>
+          <div className="paymentSummary">
+            <div className="paymentStatusRow">
+              <span className="paymentStatusIcon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  {checkout.state === "cancelled" ? (
+                    <path d="m8 8 8 8m0-8-8 8" />
+                  ) : checkout.state === "review_required" ? (
+                    <>
+                      <path d="M12 7v6m0 4h.01" />
+                      <circle cx="12" cy="12" r="9" />
+                    </>
+                  ) : (
+                    <>
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M12 7v5l3 2" />
+                    </>
+                  )}
+                </svg>
+              </span>
+              <h2 aria-live="polite">
+                {checkout.state === "cancelled"
+                  ? "Đã hủy thanh toán"
+                  : checkout.state === "review_required"
+                    ? "Cần đối chiếu thanh toán"
+                    : checkout.state === "unknown"
+                      ? "Chưa xác nhận thanh toán"
+                      : "Chờ thanh toán"}
+              </h2>
+              {["demo", "sepay_sandbox"].includes(checkout.provider) && (
+                <span className="paymentTestBadge">
+                  Thanh toán thử · Không thu tiền thật
+                </span>
+              )}
+            </div>
+            <p className="paymentAmount">{money(checkout.total)}</p>
+            <ul className="paymentProducts">
+              {checkout.lines.map((l) => (
+                <li key={l.lineId}>
+                  <span>
+                    {l.name} × {l.quantity}
+                  </span>
+                  <span>{money(l.total)}</span>
+                </li>
+              ))}
+            </ul>
+            {checkout.paymentMethod === "BANK_TRANSFER" && (
+              <div className="paymentSelectedMethod">
+                <span className="paymentMethodGlyph" aria-hidden="true">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                  >
+                    <path d="M3 3h6v6H3zm12 0h6v6h-6zM3 15h6v6H3zm12 0h3v3h3v3h-6z" />
+                  </svg>
+                </span>
+                <span>QR chuyển khoản ngân hàng</span>
+              </div>
+            )}
           </div>
-          <ul>
-            {checkout.lines.map((l) => (
-              <li key={l.lineId}>
-                {l.name} · {l.quantity} món · {money(l.total)}
-              </li>
-            ))}
-          </ul>
           {checkout.state === "cancelled" ? (
             <>
               <p role="status">
                 {checkout.purpose === "balance"
-                  ? "Lượt trả thêm đã hủy. Khoản còn thiếu vẫn được giữ trong đơn."
-                  : "Lượt thanh toán đã hủy. Các món vẫn ở trong giỏ."}
+                  ? "Khoản còn thiếu vẫn được giữ trong đơn."
+                  : "Các món vẫn ở trong giỏ."}
               </p>
               <Link
                 to={
@@ -500,6 +551,19 @@ export function PurchasePayment({
               </button>
             </>
           )}
+          <details className="paymentDetails">
+            <summary>Chi tiết thanh toán</summary>
+            <p>
+              {checkout.purpose === "balance"
+                ? "Thanh toán thêm"
+                : "Thanh toán đơn hàng"}
+            </p>
+            <dl>
+              <dt>Mã thanh toán</dt>
+              <dd>{checkout.id}</dd>
+            </dl>
+            <Link to="/support">Liên hệ hỗ trợ</Link>
+          </details>
         </div>
       )}
     </section>

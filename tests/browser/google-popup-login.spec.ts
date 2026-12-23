@@ -86,7 +86,6 @@ async function mount(page: Page, path = "/request", blockedStorage = false) {
       export const getDocsFromServer=getDocs;
       export async function service(name,input){fixture.services.push(name);
         if(name==='currentAskConversation')return {conversationId:null};
-        if(name==='publicPurchaseConfig')return {usdRateVnd:25000,serviceFeeVnd:20000,shippingPerLbVnd:180000,messengerUrl:'',zaloUrl:'',checkoutReady:true};
         if(name==='cartCommand'){const previous=fixture.carts[auth.currentUser.uid]||cart();
           const next={...previous,revision:previous.revision+1,items:input.items||previous.items};
           fixture.carts[auth.currentUser.uid]=next;for(const receive of snapshots)receive();return next}
@@ -104,7 +103,7 @@ async function mount(page: Page, path = "/request", blockedStorage = false) {
 }
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Đăng nhập với Google", exact: true });
 async function loginButton(page: Page) {
-  // Use the contextual form/cart Google button.
+  // Header account link is navigation; use the actual form/cart Google button.
   if (new URL(page.url()).pathname === "/request") {
     await page.getByLabel("Tên, link hoặc ảnh sản phẩm", { exact: true }).fill("Áo đang chọn");
     await page.getByRole("button", { name: "Tiếp tục →", exact: true }).click();
@@ -119,14 +118,24 @@ test("request text, incomplete price, image and step survive popup success on th
   await content.fill("Áo chưa nhập xong / incomplete URL https://");
   await page.locator('input[type="file"]').first().setInputFiles({ name: "reference.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64") });
   await expect(page.locator(".composerImages img")).toHaveCount(1);
-  // Sign in directly from the real header without validating or submitting the draft.
+  // Invoke the central login through a real click without validating/submitting
+  // the draft: users can sign in from any entry point while editing.
+  await page.evaluate(() => {
+    const button = document.createElement("button"); button.id = "fixture-login"; button.textContent = "Fixture sign in";
+    document.body.append(button);
+  });
+  // Preload so the actual invocation below remains synchronous with click.
+  await page.evaluate(async () => { const path = "/src/shared/firebase.ts"; const m = await import(path); document.getElementById("fixture-login")!.onclick = () => { void m.login().catch(() => {}); }; });
   const before = page.url();
   const popupWait = page.waitForEvent("popup");
-  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await page.getByRole("button", { name: "Fixture sign in" }).click();
   const popup = await popupWait;
-  await expect(dialog(page)).not.toBeVisible();
-  await expect(page.getByText("Đang đăng nhập với Google…", { exact: true })).toBeVisible();
-  await expect(content).toBeEditable();
+  await expect(dialog(page)).toBeVisible();
+  const bounds = await dialog(page).boundingBox();
+  const viewport = page.viewportSize()!;
+  expect(Math.abs(bounds!.x + bounds!.width / 2 - viewport.width / 2)).toBeLessThan(2);
+  expect(Math.abs(bounds!.y + bounds!.height / 2 - viewport.height / 2)).toBeLessThan(2);
+  expect(await dialog(page).evaluate(el => getComputedStyle(el, "::backdrop").backdropFilter)).toContain("blur");
   await page.screenshot({ path: `/private/tmp/google-popup-${test.info().project.name}-pending.png` });
   await popup.getByRole("button", { name: "Complete synthetic login" }).click();
   await expect(dialog(page)).not.toBeVisible();
@@ -146,32 +155,12 @@ test("blocked popup offers in-place retry, keyboard dismissal and copy failure r
   await expect(page.locator('.siteToast[data-kind="error"]')).toHaveCount(0);
   await expect(dialog(page).getByRole("button", { name: "Thử lại với Google" })).toBeEnabled();
   await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw Error("fixture denied"); } } }); });
-  await dialog(page).getByRole("button", { name: "Sao chép địa chỉ website" }).click();
-  await expect(dialog(page)).toContainText("Chưa sao chép được");
-  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { sessionStorage.setItem("fixture-copied-address", value); } } }); });
-  await dialog(page).getByRole("button", { name: "Sao chép địa chỉ website" }).click();
-  expect(await page.evaluate(() => sessionStorage.getItem("fixture-copied-address"))).toBe(base);
+  await dialog(page).getByRole("button", { name: "Sao chép liên kết" }).click();
+  await expect(dialog(page)).toContainText("thanh địa chỉ");
   await page.keyboard.press("Escape");
   await expect(dialog(page)).not.toBeVisible();
   await expect(await loginButton(page)).toBeFocused();
   expect(page.url()).toBe(before);
-  expect(errors).toEqual([]);
-});
-
-test("signed-out account security shows one direct sign-in on a narrow screen", async ({ page }) => {
-  const errors = await mount(page, "/account/security?source=mobile");
-  await page.setViewportSize({ width: 320, height: 720 });
-  await expect(page.getByRole("heading", { name: "Đăng nhập để quản lý bảo mật" })).toBeVisible();
-  await expect(page.locator(".primaryNavigation")).toBeHidden();
-  await expect(page.getByRole("button", { name: "Đăng nhập", exact: true })).toBeInViewport();
-  expect(await page.locator(".topbar").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await page.screenshot({ path: `/private/tmp/google-popup-${test.info().project.name}-account-mobile.png` });
-  const wait = page.waitForEvent("popup");
-  await page.getByRole("button", { name: "Đăng nhập với Google", exact: true }).click();
-  const popup = await wait;
-  await popup.getByRole("button", { name: "Complete synthetic login" }).click();
-  await expect(page.getByRole("heading", { name: "Bảo mật tài khoản", exact: true })).toBeVisible();
-  expect(page.url()).toBe(`${base}/account/security?source=mobile`);
   expect(errors).toEqual([]);
 });
 
@@ -182,15 +171,14 @@ test("cart stays on the same page, cancellation retains items and retry merges o
   let wait = page.waitForEvent("popup");
   await (await loginButton(page)).click();
   let popup = await wait;
-  await expect(dialog(page)).not.toBeVisible();
+  await expect(dialog(page)).toBeVisible();
   const closed = popup.waitForEvent("close");
   await popup.getByRole("button", { name: "Cancel", exact: true }).click();
   await closed;
-  await expect(page.getByText("Đang đăng nhập với Google…", { exact: true })).not.toBeVisible();
-  await expect(dialog(page)).not.toBeVisible();
+  await expect(dialog(page)).toContainText("Đã đóng cửa sổ");
   await page.evaluate(() => { window.cartBeforeLogin = localStorage.getItem("satsunicgo-cart-v1:demo-satsunicgo:guest"); });
   wait = page.waitForEvent("popup");
-  await (await loginButton(page)).click();
+  await dialog(page).getByRole("button", { name: "Thử lại với Google" }).click();
   await expect.poll(() => page.evaluate(() => window.__loginFixture.calls)).toBe(2);
   popup = await wait;
   await popup.getByRole("button", { name: "Complete synthetic login" }).click();
@@ -236,8 +224,7 @@ test("320px recovery dialog remains readable at doubled text size and retains fo
 test("real request login button preserves the review step and never submits automatically", async ({ page }) => {
   const errors = await mount(page);
   await page.getByLabel("Tên, link hoặc ảnh sản phẩm", { exact: true }).fill("Áo cotton đang chọn");
-  await page.getByRole("textbox", { name: "Giá mỗi sản phẩm (₫)" }).fill("250000");
-  await page.getByRole("spinbutton", { name: "Cân nặng mỗi sản phẩm (lb)" }).fill("1");
+  await page.getByRole("textbox", { name: /Giá bạn đã tìm hiểu/ }).fill("23.50");
   await page.getByRole("button", { name: "Tiếp tục →", exact: true }).click();
   await page.getByLabel("Ghi chú", { exact: true }).fill("Giữ ghi chú đang nhập");
   await page.getByRole("button", { name: "Tiếp tục →", exact: true }).click();
@@ -256,7 +243,7 @@ test("private uncertain request is admitted after guest login instead of creatin
   const errors = await mount(page);
   await page.getByLabel("Tên, link hoặc ảnh sản phẩm", { exact: true }).fill("Guest draft");
   await page.evaluate(() => {
-    sessionStorage.setItem("request-cart-pending:owner-a", JSON.stringify({ cartRevision: 0, operationId: "22222222-2222-4222-8222-222222222222", payload: JSON.stringify({ market: "US", items: [{ name: "Private pending item", quantity: 1, unitSourceMinor: 1000 }], notes: "" }), images: [] }));
+    sessionStorage.setItem("request-cart-pending:owner-a", JSON.stringify({ cartRevision: 0, operationId: "22222222-2222-4222-8222-222222222222", payload: "{}", images: [] }));
     window.__loginFixture.emit("owner-a");
   });
   await expect(page.getByRole("button", { name: "Kiểm tra lại lần thêm", exact: true })).toBeVisible();

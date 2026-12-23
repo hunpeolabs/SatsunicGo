@@ -245,18 +245,17 @@ test("concurrent admission never exceeds total ceiling", async () => {
   expect(state.docs.get(budgetPath)?.reservedVnd).toBe(50000);
 });
 test("per-user lifetime ceiling survives minute rollover", async () => {
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 20; i++) {
     await generate("customer", `turn-${i}`);
     vi.advanceTimersByTime(60000);
   }
-  await expect(generate("customer", "sixth")).rejects.toThrow();
-  expect(paid).toHaveLength(5);
+  await expect(generate("customer", "twenty-first")).rejects.toThrow();
+  expect(paid).toHaveLength(20);
 });
-test("per-minute customer limit denies third distinct turn", async () => {
-  await generate("customer", "one");
-  await generate("customer", "two");
-  await expect(generate("customer", "three")).rejects.toThrow();
-  expect(paid).toHaveLength(2);
+test("per-minute customer limit denies seventh distinct turn", async () => {
+  for (let i = 0; i < 6; i++) await generate("customer", `minute-${i}`);
+  await expect(generate("customer", "seventh")).rejects.toThrow();
+  expect(paid).toHaveLength(6);
 });
 test("global minute limit denies eleventh customer", async () => {
   for (let i = 0; i < 10; i++) await generate(`customer-${i}`);

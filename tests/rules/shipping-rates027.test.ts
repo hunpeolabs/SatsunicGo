@@ -3,7 +3,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { beforeAll, beforeEach, afterAll, it, expect } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { CallableRequest } from "firebase-functions/v2/https";
-import { satsunicgoReferenceRates as config } from "../../packages/domain/shipping-rates";
+import { satsunicgoReferenceRates as config, activeShippingRates } from "../../packages/domain/shipping-rates";
 let db: ReturnType<typeof getFirestore>,
   api: typeof import("../../functions/src/shipping-rates");
 const uid = `rates027-${randomUUID()}`;
@@ -65,7 +65,7 @@ it("RATES027 public source reference safe projection requires no identity", asyn
   const before = await effects();
   expect(await publicRead()).toEqual({
     version: null,
-    config,
+    config: activeShippingRates(config),
     origin: "reference",
   });
   expect(await effects()).toEqual(before);
@@ -87,7 +87,7 @@ it("RATES027 draft save isolated, explicitpublish authoritative, delete tombston
   expect(await effects()).toEqual(after);
   expect(await publicRead()).toEqual({
     version: 2,
-    config,
+    config: activeShippingRates(config),
     origin: "published",
   });
   const changed = structuredClone(config);

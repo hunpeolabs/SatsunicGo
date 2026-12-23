@@ -949,6 +949,48 @@
       ]
     },
     {
+      "collectionGroup": "askFeedback",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "retentionClass",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "expiresAt",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "askFeedbackReviewOperations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "retentionClass",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "expiresAt",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "askFeedbackQuota",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "retentionClass",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "expiresAt",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "commerceContacts",
       "queryScope": "COLLECTION",
       "fields": [

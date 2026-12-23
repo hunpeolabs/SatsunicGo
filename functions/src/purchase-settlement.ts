@@ -15,11 +15,59 @@ import type { Order } from "../../packages/domain";
 import { normalizeCustomerName } from "../../packages/domain/crm";
 import { purchaseBalanceTarget } from "./purchase-adjustment";
 import { purchaseDemoEnvironment } from "./purchase-environment";
+import {
+  assertPurchaseExecutionEnvironment,
+  productionTestEnvironment,
+} from "./production-test-policy";
+import {
+  matchingPurchaseExecution,
+  purchaseExecutionFields,
+  purchaseFinancialCollection,
+} from "./purchase-test-boundary";
+import { requireLivePurchaseRecord } from "./purchase-test-boundary";
 import { withPurchaseMutation } from "./purchase-mutation-queue";
 import {
   SEPAY_MERCHANT,
   type SePayProof,
 } from "../../packages/domain/purchase-sepay";
+import {
+  demoEnvironment,
+  demoMerchant,
+  demoProvider,
+  demoSession,
+  assertDemoRecord,
+} from "./production-demo-policy";
+
+type SimulationProof = Omit<SePayProof, "provider"> & {
+  provider: "production_demo";
+  kind: "simulation";
+};
+export async function settleProductionDemoEvidence(id: string) {
+  if (!/^[0-9a-f-]{36}$/.test(id) || !demoEnvironment())
+    throw new HttpsError("permission-denied", "Phiên demo chưa khả dụng.");
+  const proof = (
+    await getFirestore().doc(`productionDemoEvidence/${id}`).get()
+  ).data();
+  if (
+    !proof ||
+    proof.kind !== "simulation" ||
+    proof.provider !== demoProvider ||
+    proof.checkoutId !== id ||
+    proof.state !== "verified"
+  )
+    throw new HttpsError(
+      "failed-precondition",
+      "Chưa có kết quả mô phỏng được lưu.",
+    );
+  return applySettlement({
+    id,
+    uid: proof.ownerId,
+    outcome: "paid",
+    evidenceId: id,
+    productionSimulation: true,
+  });
+}
+
 const hash = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 type DemoSettlementInput = {
@@ -34,7 +82,7 @@ export async function applyDemoSettlement(input: DemoSettlementInput) {
 }
 /** Only persisted server-verified evidence can reach the SePay allocation branch. */
 export async function settleSePayEvidence(evidenceId: string) {
-  if (!/^[a-f0-9]{64}$/.test(evidenceId) || !purchaseDemoEnvironment())
+  if (!/^[a-f0-9]{64}$/.test(evidenceId) || (!purchaseDemoEnvironment() && !productionTestEnvironment()))
     throw new HttpsError("permission-denied", "Kênh thử chưa khả dụng.");
   const stored = await getFirestore()
     .doc(`purchaseSePayEvidence/${evidenceId}`)
@@ -45,6 +93,7 @@ export async function settleSePayEvidence(evidenceId: string) {
       "failed-precondition",
       "Chưa xác minh được giao dịch.",
     );
+  assertPurchaseExecutionEnvironment(proof);
   return applySettlement({
     id: proof.checkoutId,
     uid: proof.ownerId,
@@ -80,17 +129,20 @@ export async function settleManualPayment(
 async function applySettlement(
   input: DemoSettlementInput & {
     evidenceId?: string;
+    productionSimulation?: true;
     manual?: { staffUid: string; amount?: number; reference?: string };
   },
 ) {
-  const { id, outcome, uid, token = {}, linkId, evidenceId, manual } = input,
+  const { id, outcome, uid, token = {}, linkId, evidenceId, manual, productionSimulation } = input,
     db = getFirestore();
-  if (!manual && !purchaseDemoEnvironment(db))
+  if (!manual && (productionSimulation ? !demoEnvironment() : !purchaseDemoEnvironment(db) && (!evidenceId || !productionTestEnvironment(db))))
     throw new HttpsError("permission-denied", "Kênh thử chưa khả dụng.");
-  const channel = manual ? "manual" : evidenceId ? "sepay_sandbox" : "demo";
+  const channel = manual ? "manual" : productionSimulation ? demoProvider : evidenceId ? "sepay_sandbox" : "demo";
   const merchant = manual
     ? "manual-bank-transfer"
-    : evidenceId
+    : productionSimulation
+      ? demoMerchant
+      : evidenceId
       ? SEPAY_MERCHANT
       : "demo-satsunicgo";
   const ref = db.doc(`purchaseCheckouts/${id}`);
@@ -102,12 +154,12 @@ async function applySettlement(
         db.doc(`users/${uid}`),
         db.doc(`staffAccess/${uid}`),
         evidenceId
-          ? db.doc(`purchaseSePayEvidence/${evidenceId}`)
+          ? db.doc(`${productionSimulation ? "productionDemoEvidence" : "purchaseSePayEvidence"}/${evidenceId}`)
           : db.doc(`purchaseDemoLinks/${id}`),
       );
       const provider = providerDoc.data();
       const proof = evidenceId
-        ? (provider as SePayProof | undefined)
+        ? (provider as SePayProof | SimulationProof | undefined)
         : undefined;
       if (
         evidenceId &&
@@ -122,7 +174,7 @@ async function applySettlement(
           !Number.isSafeInteger(proof.amount) ||
           proof.amount <= 0 ||
           !Number.isSafeInteger(proof.paidAt) ||
-          !/^SEPAY-SBX-[A-Za-z0-9_-]{1,100}$/.test(proof.reference))
+          !(productionSimulation ? /^PRODUCTION-DEMO-[a-f0-9-]{36}$/ : /^SEPAY-SBX-[A-Za-z0-9_-]{1,100}$/).test(proof.reference))
       )
         throw new HttpsError(
           "failed-precondition",
@@ -168,7 +220,7 @@ async function applySettlement(
       const [stored, demo, cartDoc, received] = await tx.getAll(
         ref,
         db.doc("settings/purchaseDemo"),
-        db.doc(`carts/${uid}`),
+        db.doc(productionSimulation ? `productionDemoCarts/${proof?.testRunId}` : `carts/${uid}`),
         db.doc(
           `purchasePaymentEvidence/${manual ? `manual-${hash(reference.replace(/\s+/g, "").toUpperCase())}` : reference}`,
         ),
@@ -193,6 +245,35 @@ async function applySettlement(
         throw new HttpsError(
           "permission-denied",
           "Chưa mở được thanh toán demo.",
+        );
+      if (productionSimulation) {
+        const session = await demoSession(
+          tx,
+          String(proof?.testRunId),
+          uid,
+          false,
+        );
+        assertDemoRecord(checkout, session);
+        if (
+          !session.checkoutIds.includes(id) ||
+          !proof ||
+          !("kind" in proof) ||
+          proof.kind !== "simulation" ||
+          proof.paidAt < session.createdAt ||
+          proof.paidAt >= session.expiresAt ||
+          checkout.purpose === "balance"
+        )
+          throw new HttpsError(
+            "permission-denied",
+            "Bằng chứng mô phỏng không khớp phiên.",
+          );
+      } else if (manual) requireLivePurchaseRecord(checkout);
+      else assertPurchaseExecutionEnvironment(checkout, db);
+      const execution = purchaseExecutionFields(checkout);
+      if (proof && !matchingPurchaseExecution(checkout, proof))
+        throw new HttpsError(
+          "failed-precondition",
+          "Bằng chứng thanh toán chưa khớp.",
         );
       if (
         manual &&
@@ -264,6 +345,17 @@ async function applySettlement(
         checkout.purpose === "balance"
           ? await tx.get(db.doc(`orders/${checkout.sourceOrderId}`))
           : null;
+      // Reject a mixed-mode balance before even setting a hold on its source.
+      if (
+        balanceOrder &&
+        (!balanceOrder.exists ||
+          !matchingPurchaseExecution(checkout, balanceOrder.data()))
+      )
+        throw new HttpsError(
+          "failed-precondition",
+          "Đơn và lượt thanh toán chưa khớp.",
+          { reason: "PURCHASE_EXECUTION_MISMATCH" },
+        );
       if (outcome === "cancelled") {
         if (checkout.state === "unknown" || received.exists)
           throw new HttpsError(
@@ -395,6 +487,7 @@ async function applySettlement(
             "Đơn hoặc tài khoản cần kiểm tra trước khi xác nhận. Lượt chuyển khoản vẫn đang chờ.",
           );
         tx.create(received.ref, {
+          ...execution,
           checkoutId: id,
           provider: channel,
           merchant,
@@ -439,6 +532,7 @@ async function applySettlement(
         });
       }
       tx.create(received.ref, {
+        ...execution,
         checkoutId: id,
         provider: channel,
         merchant,
@@ -456,6 +550,7 @@ async function applySettlement(
           throw new HttpsError("failed-precondition", "Phân bổ đơn chưa khớp.");
         if (balanceOrder)
           tx.update(balanceOrder.ref, {
+            ...execution,
             collected: currentOrder!.collected + line.total,
             ...(manual &&
             currentOrder!.orderPricing &&
@@ -491,6 +586,7 @@ async function applySettlement(
         else
           tx.create(db.doc(`orders/${order.id}`), {
             ...order,
+            ...execution,
             collected: line.total,
             ...(proof ? { testMode: true, paymentProvider: channel } : {}),
             ...(manual
@@ -510,6 +606,7 @@ async function applySettlement(
           for (const media of images) {
             const mediaId = hash({ orderId: order.id, sourceId: media.id });
             tx.create(db.doc(`orderMedia/${mediaId}`), {
+          ...execution,
               orderId: order.id,
               kind: "request",
               description: line.name,
@@ -522,6 +619,7 @@ async function applySettlement(
           }
           if (images.length)
             tx.create(db.doc(`orderMediaCounters/${order.id}`), {
+          ...execution,
               count: images.length,
             });
         }
@@ -537,6 +635,7 @@ async function applySettlement(
             ].join(", "),
           };
           tx.create(db.doc(`orderRecipients/${order.id}`), {
+          ...execution,
             ownerId: uid,
             ...recipient,
             checkoutId: id,
@@ -545,11 +644,13 @@ async function applySettlement(
           // Match Ask's private operations projection in the same allocation.
           // A replay/balance never replaces the frozen recipient or warehouse data.
           tx.create(db.doc(`orderOperations/${order.id}`), {
+          ...execution,
             recipient,
             changedAt: now,
           });
         }
-        tx.create(db.doc(`financialEntries/purchase-${id}-${order.id}`), {
+        tx.create(db.doc(`${purchaseFinancialCollection(checkout)}/purchase-${id}-${order.id}`), {
+          ...execution,
           orderId: order.id,
           ownerId: uid,
           checkoutId: id,
@@ -571,11 +672,13 @@ async function applySettlement(
           createdAt: now,
         });
         tx.create(db.doc(`orders/${order.id}/timeline/purchase-${id}`), {
+          ...execution,
           action: "verifyTransfer",
           createdAt: now,
         });
       });
       tx.create(db.doc(`purchaseReceipts/${receiptId}`), {
+          ...execution,
         id: receiptId,
         ownerId: uid,
         ownerEmail:
@@ -620,6 +723,7 @@ async function applySettlement(
         }),
       });
       tx.create(db.doc(`outboxJobs/purchase-payment-${receiptId}`), {
+          ...execution,
         ownerId: uid,
         action: "verifyTransfer",
         resourceId: id,
@@ -659,6 +763,7 @@ async function applySettlement(
         ),
       });
       tx.create(db.doc(`purchaseReceiptJobs/${receiptId}`), {
+          ...execution,
         ownerId: uid,
         receiptId,
         state: "queued",
@@ -684,10 +789,13 @@ async function applySettlement(
           updatedAt: now,
         });
       tx.create(db.collection("auditEvents").doc(), {
+          ...execution,
         action: "purchasePaymentVerified",
         actor: manual
           ? manual.staffUid
-          : proof
+          : productionSimulation
+            ? "production-demo-adapter"
+            : proof
             ? "sepay-sandbox-adapter"
             : "demo-payment-adapter",
         resourceId: id,

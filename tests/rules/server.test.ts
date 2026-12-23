@@ -392,12 +392,13 @@ it("parcel allocation serializes duplicate packing and partial delivery", async 
     packingComplete: true,
     packedQuantity: 2,
   });
-  const pack = async (quantity: number) =>
+  let orderVersion = 1;
+  const pack = async (quantity: number, version = orderVersion) =>
     shippingCommand.run(
       req(owner, {
         action: "packParcel",
         operationId: randomUUID(),
-        orderVersions: { [id]: 1 },
+        orderVersions: { [id]: version },
         payload: {
           allocations: [{ orderId: id, line: 0, quantity }],
           weightGrams: 200,
@@ -409,10 +410,12 @@ it("parcel allocation serializes duplicate packing and partial delivery", async 
         },
       }),
     );
-  const first = await pack(1),
-    second = await pack(1);
+  const first = await pack(1);
+  expect((await db.doc(`orders/${id}`).get()).get("version")).toBe(++orderVersion);
+  await expect(pack(1, 1)).rejects.toMatchObject({ code: "aborted" });
+  const second = await pack(1);
+  expect((await db.doc(`orders/${id}`).get()).get("version")).toBe(++orderVersion);
   await expect(pack(1)).rejects.toMatchObject({ code: "failed-precondition" });
-  let orderVersion = 1;
   for (const parcel of [first, second]) {
     await shippingCommand.run(
       req(owner, {
@@ -450,6 +453,7 @@ it("parcel allocation serializes duplicate packing and partial delivery", async 
     }),
   );
   expect((await db.doc(`orders/${id}`).get()).data()?.stage).toBe("IN_TRANSIT");
+  expect((await db.doc(`orders/${id}`).get()).get("version")).toBe(++orderVersion);
   await shippingCommand.run(
     req(owner, {
       action: "trackParcel",
@@ -461,6 +465,7 @@ it("parcel allocation serializes duplicate packing and partial delivery", async 
     }),
   );
   expect((await db.doc(`orders/${id}`).get()).data()?.stage).toBe("DELIVERED");
+  expect((await db.doc(`orders/${id}`).get()).get("version")).toBe(++orderVersion);
 });
 it("customer-approved cancellation preserves collected money and hides internal proof", async () => {
   const { changeCommand } = await import("../../functions/src/changes");
@@ -722,7 +727,8 @@ it("scheduled publication, expiry and in-app outbox processing are replay safe",
   expect((await post.collection("versions").get()).size).toBe(1);
   expect((await member.get()).data()?.state).toBe("expired");
   expect((await member.collection("history").get()).size).toBe(1);
-  expect((await job.get()).data()?.emailState).toBe("blocked_external");
+  // Legacy in-app notifications remain available without authorizing email.
+  expect((await job.get()).data()?.emailState).toBe("blocked_policy");
   expect(
     (await db.doc(`notifications/${prefix}-notice`).get()).data()?.ownerId,
   ).toBe(customer);
