@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { digest, verify } from './artifact.mjs';
+import { disabledSePayMetadata, LIVE_PURCHASE_ENVIRONMENT } from './disabled-sepay.mjs';
 import { readRetentionReadiness, retentionRequest, retentionReadinessDigest } from './feedback-retention.mjs';
 
 const projection = 'json(name,url,state,buildConfig.source,serviceConfig.revision,serviceConfig.environmentVariables,serviceConfig.uri,serviceConfig.serviceAccountEmail,labels,eventTrigger.retryPolicy)';
@@ -32,7 +33,8 @@ export function checkInventory(manifest, deployed, allowMissing) {
 export function verifyRuntimeEnvironment(manifest, deployed) {
   const expected = manifest.runtimeEnvironment;
   if (!expected) return;
-  if (JSON.stringify(expected) !== JSON.stringify({ PURCHASE_PRODUCTION_TEST_ARTIFACT: 'v1', PURCHASE_SEPAY_SANDBOX_ENABLED: 'true' })) throw Error('UNSAFE_RUNTIME_ENVIRONMENT');
+  const required = disabledSePayMetadata(manifest.inventory).size ? LIVE_PURCHASE_ENVIRONMENT : { PURCHASE_PRODUCTION_TEST_ARTIFACT: 'v1', PURCHASE_SEPAY_SANDBOX_ENABLED: 'true' };
+  if (JSON.stringify(expected) !== JSON.stringify(required)) throw Error('UNSAFE_RUNTIME_ENVIRONMENT');
   for (const fn of deployed) {
     const environment = fn.serviceConfig?.environmentVariables;
     if (!environment || Object.entries(expected).some(([key, value]) => environment[key] !== value) || Object.keys(environment).some(key => /EMULATOR/.test(key))) throw Error('DEPLOYED_RUNTIME_ENVIRONMENT_MISMATCH');

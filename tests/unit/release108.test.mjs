@@ -13,7 +13,8 @@ import { nextVersion, chooseCandidate, commitNotes, compareVersions, validateDep
 import { create, verify, digest, deploymentConfig, deploymentLockSeed, assertLockedVersions, applyProductionHolds, HELD_EXPORTS, prepareWorkspace, REQUIRED_FUNCTION_ASSETS, excludeEmulatorOnlyExports } from '../../scripts/release/artifact.mjs';
 import { checkInventory, verifyHosting, assertStableHostingRelease, readHostingRelease, readFunctionSource, waitForActiveInventory, verifyRetryReadback, verifyRuntimeEnvironment } from '../../scripts/release/verify-production.mjs';
 import { retryAdmission, installReviewedRetryPrompt, deploymentArguments } from '../../scripts/release/reviewed-retries.mjs';
-import { assertCompiledProductionTestExports, PRODUCTION_TEST_ENVIRONMENT, PRODUCTION_TEST_ENV_BYTES, PRODUCTION_TEST_ENV_FILE } from '../../scripts/release/production-test.mjs';
+import { assertCompiledDisabledSePayExports, assertDisabledSePayModule, DISABLED_SEPAY_SOURCE, LIVE_PURCHASE_ENVIRONMENT, LIVE_PURCHASE_ENV_BYTES } from '../../scripts/release/disabled-sepay.mjs';
+import { verifyProductionTestEnvironment, assertCompiledProductionTestExports, PRODUCTION_TEST_ENVIRONMENT, PRODUCTION_TEST_ENV_BYTES, PRODUCTION_TEST_ENV_FILE } from '../../scripts/release/production-test.mjs';
 import { RETENTION_INDEXES, RETENTION_INDEX_DIGEST, RETENTION_FILE, RETENTION_SCHEDULER, retentionMetadata, assertRetentionSourceIndexes, assertRetentionWorkflow, retentionRequest, ensureRetentionIndexes, verifyRetentionScheduler, readRetentionReadiness, retentionReadinessDigest } from '../../scripts/release/feedback-retention.mjs';
 import { assetDecision } from '../../scripts/release/assets.mjs';
 
@@ -1243,4 +1244,33 @@ test('artifact refuses a source adapter directory symlink before reading its fil
     mkdirSync(join(root, 'functions/vendor'));
     symlinkSync(outside, join(root, 'functions/vendor/otel-resources-compat'), 'dir');
   }), /UNSAFE_RESOURCE_ADAPTER_SOURCE/);
+});
+
+const disabledSePayRows = [
+  {name:'purchaseSePayPayment',kind:'onCall',region:'asia-southeast1',source:DISABLED_SEPAY_SOURCE},
+  {name:'purchaseSePayIpn',kind:'onRequest',region:'asia-southeast1',source:DISABLED_SEPAY_SOURCE},
+  {name:'purchaseSePayInboxWorker',kind:'onDocumentCreated',region:'asia-southeast1',source:DISABLED_SEPAY_SOURCE},
+];
+const disabledSePayCompiled = `exports.purchaseSePayPayment = exports.purchaseSePayIpn = exports.purchaseSePayInboxWorker = void 0;
+const disabled = require('./purchase-sepay-disabled');
+exports.purchaseSePayPayment = disabled.purchaseSePayPayment;
+exports.purchaseSePayIpn = disabled.purchaseSePayIpn;
+exports.purchaseSePayInboxWorker = disabled.purchaseSePayInboxWorker;`;
+test('live artifact preserves exact retired SePay endpoint bindings and rejects provider substitutions', () => {
+  assert.equal(assertCompiledDisabledSePayExports(disabledSePayCompiled,disabledSePayRows).size,3);
+  assert.equal(excludeEmulatorOnlyExports(disabledSePayCompiled,[],[],disabledSePayRows).compiled,disabledSePayCompiled);
+  assert.throws(()=>assertCompiledDisabledSePayExports(disabledSePayCompiled.replace('./purchase-sepay-disabled','./purchase-sepay'),disabledSePayRows),/DISABLED_SEPAY/);
+  assert.throws(()=>assertCompiledDisabledSePayExports(disabledSePayCompiled+'\nexports.purchaseSePayPayment = () => {};',disabledSePayRows),/DISABLED_SEPAY/);
+  assert.throws(()=>assertCompiledDisabledSePayExports(disabledSePayCompiled,disabledSePayRows.slice(1)),/DISABLED_SEPAY/);
+});
+test('live release explicitly removes the old test runtime and verifies the disabled module bytes', t => {
+  const root=temporary(t), manifest={inventory:disabledSePayRows,productionTestExports:[],runtimeEnvironment:LIVE_PURCHASE_ENVIRONMENT};
+  put(root,PRODUCTION_TEST_ENV_FILE,LIVE_PURCHASE_ENV_BYTES);
+  assert.doesNotThrow(()=>verifyProductionTestEnvironment(root,manifest));
+  const deployed=disabledSePayRows.map(()=>({serviceConfig:{environmentVariables:LIVE_PURCHASE_ENVIRONMENT}}));
+  assert.doesNotThrow(()=>verifyRuntimeEnvironment(manifest,deployed));
+  assert.throws(()=>verifyRuntimeEnvironment(manifest,[{serviceConfig:{environmentVariables:PRODUCTION_TEST_ENVIRONMENT}}]),/DEPLOYED_RUNTIME_ENVIRONMENT_MISMATCH/);
+  assert.doesNotThrow(()=>assertDisabledSePayModule(join(repositoryRoot,'functions'),disabledSePayRows));
+  put(root,PRODUCTION_TEST_ENV_FILE,PRODUCTION_TEST_ENV_BYTES);
+  assert.throws(()=>verifyProductionTestEnvironment(root,manifest),/LIVE_PURCHASE_ENVIRONMENT_MISMATCH/);
 });

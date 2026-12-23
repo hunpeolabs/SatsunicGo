@@ -626,12 +626,11 @@ export { purchaseReceipt, purchaseReceiptWorker, purchaseReceiptRecovery } from 
 
 export { purchaseSourcingChange } from "./purchase-adjustment";
 
-// SePay sandbox endpoints are never part of a production release.
-import { purchaseSePayPayment as sandboxSePayPayment, purchaseSePayIpn as sandboxSePayIpn, purchaseSePayInboxWorker as sandboxSePayInboxWorker } from "./purchase-sepay";
-const localSePay = process.env.FUNCTIONS_EMULATOR === "true" && process.env.GCLOUD_PROJECT === "demo-satsunicgo";
-export const purchaseSePayPayment = localSePay ? sandboxSePayPayment : undefined;
-export const purchaseSePayIpn = localSePay ? sandboxSePayIpn : undefined;
-export const purchaseSePayInboxWorker = localSePay ? sandboxSePayInboxWorker : undefined;
+// Preserve the deployed endpoint names without provider calls or secret bindings.
+import { purchaseSePayPayment as disabledSePayPayment, purchaseSePayIpn as disabledSePayIpn, purchaseSePayInboxWorker as disabledSePayInboxWorker } from "./purchase-sepay-disabled";
+export const purchaseSePayPayment = disabledSePayPayment;
+export const purchaseSePayIpn = disabledSePayIpn;
+export const purchaseSePayInboxWorker = disabledSePayInboxWorker;
 
 export { customerNotificationCreated } from "./customer-notification-delivery";
 

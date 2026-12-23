@@ -248,22 +248,24 @@ test('unknown conditional endpoints never inherit a demo exception',()=>fixture(
   put('functions/src/index.ts',index+`export const unapprovedDemo=localSePay ? sandboxSePayPayment : undefined;`);
   expect(preflight({root,project:'satsunicgo'}).errors).toContain('FUNCTION_INVENTORY_INVALID');
 }));
-test('current canonical five demo declarations and target sources remain outside production inventory',()=>fixture((root,put)=>{
+test('current canonical emulator bindings are excluded and disabled SePay bindings are retained',()=>fixture((root,put)=>{
   const index=readFileSync(new URL('../../functions/src/index.ts',import.meta.url),'utf8');
   const ast=ts.createSourceFile('index.ts',index,ts.ScriptTarget.Latest,true);
-  const names=new Set(['purchaseDemoPayment','localSePay',...additionalDemoSpecs.map(spec=>spec.name)]);
-  const aliases=new Set(['guardedPurchaseDemoPayment',...additionalDemoSpecs.map(spec=>spec.binding)]);
+  const names=new Set(['purchaseDemoPayment',...additionalDemoSpecs.map(spec=>spec.name)]);
+  const aliases=new Set(['guardedPurchaseDemoPayment',...additionalDemoSpecs.map(spec=>spec.binding),'disabledSePayPayment','disabledSePayIpn','disabledSePayInboxWorker']);
   const declarations=ast.statements.filter(node=>
     ts.isVariableStatement(node)&&node.declarationList.declarations.some(declaration=>ts.isIdentifier(declaration.name)&&names.has(declaration.name.text))||
     ts.isImportDeclaration(node)&&node.importClause?.namedBindings&&ts.isNamedImports(node.importClause.namedBindings)&&node.importClause.namedBindings.elements.some(binding=>aliases.has(binding.name.text))
   ).map(node=>node.getText(ast)).join('\n');
-  for(const file of ['purchase-checkout','purchase-demo-gateway','purchase-sepay'])put(`functions/src/${file}.ts`,readFileSync(new URL(`../../functions/src/${file}.ts`,import.meta.url),'utf8'));
+  for(const file of ['purchase-checkout','purchase-demo-gateway','purchase-sepay-disabled'])put(`functions/src/${file}.ts`,readFileSync(new URL(`../../functions/src/${file}.ts`,import.meta.url),'utf8'));
   put('functions/src/index.ts',readFileSync(path.join(root,'functions/src/index.ts'),'utf8')+'\n'+declarations);
   const result=preflight({root,project:'satsunicgo'});
   expect(result.errors).toEqual([]);
-  expect(result.inventory).toHaveLength(8);
-  expect(result.emulatorOnlyExports.map((row:{name:string})=>row.name).sort()).toEqual(['purchaseDemoPayment',...additionalDemoSpecs.map(spec=>spec.name)].sort());
-  expect(result.inventory.every((row:{name:string})=>!names.has(row.name))).toBe(true);
+  expect(result.inventory).toHaveLength(11);
+  expect(result.emulatorOnlyExports.map((row:{name:string})=>row.name).sort()).toEqual(['purchaseDemoPayment','purchaseDemoWebhook'].sort());
+  expect(result.inventory.filter(row=>names.has(row.name)).map(row=>row.source)).toEqual(Array(3).fill("functions/src/purchase-sepay-disabled.ts"));
+  put("functions/src/purchase-sepay-disabled.ts",readFileSync(path.join(root,"functions/src/purchase-sepay-disabled.ts"),"utf8")+"\n// unreviewed edit\n");
+  expect(preflight({root,project:"satsunicgo"}).errors).toContain("FUNCTION_INVENTORY_INVALID");
   expect(result.cloud).toBe('NOT_CHECKED');
 }));
 test('original demo payment rejects environment aliases and mutator calls',()=>fixture((root,put)=>{

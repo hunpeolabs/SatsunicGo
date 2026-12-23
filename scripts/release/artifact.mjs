@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { SEMVER, SHA } from './release.mjs';
 import { preflight, exactDemoCondition, assertDemoBindings, assertOnlyDemoReferences } from './preflight.mjs';
 import ts from 'typescript';
+import { assertCompiledDisabledSePayExports, assertDisabledSePayModule, disabledSePayMetadata, LIVE_PURCHASE_ENVIRONMENT, LIVE_PURCHASE_ENV_BYTES } from './disabled-sepay.mjs';
 import { retentionMetadata, assertRetentionSourceIndexes, verifyRetentionArtifact, RETENTION_FILE } from './feedback-retention.mjs';
 import { assertCompiledProductionTestExports, verifyProductionTestEnvironment, PRODUCTION_TEST_ENV_FILE, PRODUCTION_TEST_ENVIRONMENT, PRODUCTION_TEST_ENV_BYTES } from './production-test.mjs';
 
@@ -57,9 +58,11 @@ function assertCompiledDemoEnvironment(ast) {
   visit(ast);
 }
 /** Source-bound exact exceptions. Remove demo bindings even under a mistaken emulator env. */
-export function excludeEmulatorOnlyExports(compiled, exclusions = [], productionTestExports = []) {
+export function excludeEmulatorOnlyExports(compiled, exclusions = [], productionTestExports = [], inventory = []) {
   const retainedProductionTest = assertCompiledProductionTestExports(compiled, productionTestExports);
-  const activeMetadata = new Map([...emulatorExportMetadata].filter(([name])=>!retainedProductionTest.has(name)));
+  const retired = assertCompiledDisabledSePayExports(compiled, inventory);
+  if (retired.size && retainedProductionTest.size) throw Error("DISABLED_SEPAY_AND_TEST_CONFLICT");
+  const activeMetadata = new Map([...emulatorExportMetadata].filter(([name])=>!retainedProductionTest.has(name)&&!retired.has(name)));
   if(!Array.isArray(exclusions)||exclusions.length>activeMetadata.size)throw Error('EMULATOR_EXPORT_METADATA');
   const expected=new Map();
   for(const row of exclusions){
@@ -203,7 +206,8 @@ export function verify(root, expectedSha, expectedTag) {
   // Verification of an already stripped artifact accepts only harmless void0 declarations.
   verifyProductionTestEnvironment(root, manifest);
   verifyRetentionArtifact(root, manifest);
-  excludeEmulatorOnlyExports(readFileSync(join(root, 'deployment/functions', pkg.main), 'utf8'), [], manifest.productionTestExports ?? []);
+  assertDisabledSePayModule(join(root, 'deployment/functions'), manifest.inventory);
+  excludeEmulatorOnlyExports(readFileSync(join(root, 'deployment/functions', pkg.main), 'utf8'), [], manifest.productionTestExports ?? [], manifest.inventory);
   for (const key of ['dist/release-version.json', 'functions/release.json']) {
     const metadata = JSON.parse(readFileSync(join(root, 'deployment', key), 'utf8'));
     if (metadata.tag !== expectedTag || metadata.sha !== expectedSha) throw Error('VERSION_METADATA_MISMATCH');
@@ -333,8 +337,11 @@ export function create(root, stage, candidatePath, notesPath = join(root, 'relea
   const entryPath = join(stage, 'deployment/functions', pkg.main);
   if (!/^lib\/[\w./-]+\.js$/.test(pkg.main) || pkg.main.split('/').includes('..')) throw Error('UNSAFE_FUNCTION_ENTRY');
   const productionTestExports = check.productionTestExports ?? [];
-  const emulator = excludeEmulatorOnlyExports(readFileSync(entryPath, 'utf8'), check.emulatorOnlyExports, productionTestExports);
+  const retiredSePay = disabledSePayMetadata(check.inventory);
+  assertDisabledSePayModule(join(stage, 'deployment/functions'), check.inventory);
+  const emulator = excludeEmulatorOnlyExports(readFileSync(entryPath, 'utf8'), check.emulatorOnlyExports, productionTestExports, check.inventory);
   if (productionTestExports.length) writeFileSync(join(stage, PRODUCTION_TEST_ENV_FILE), PRODUCTION_TEST_ENV_BYTES);
+  else if (retiredSePay.size) writeFileSync(join(stage, PRODUCTION_TEST_ENV_FILE), LIVE_PURCHASE_ENV_BYTES);
   const promotion = applyProductionHolds(emulator.compiled, check.inventory, productionTestExports.length > 0);
   writeFileSync(entryPath, promotion.compiled);
   pkg.version = candidate.tag.slice(1);
@@ -382,7 +389,7 @@ export function create(root, stage, candidatePath, notesPath = join(root, 'relea
   writeFileSync(join(stage, 'deployment/firebase.json'), JSON.stringify(config, null, 2) + '\n');
   cpSync(candidatePath, join(stage, 'candidate.json'));
   cpSync(notesPath, join(stage, 'release-notes.md'));
-  const manifest = { schemaVersion: 1, ...metadata, region: 'asia-southeast1', inventory: promotion.inventory, heldExports: promotion.heldExports, emulatorOnlyExports: emulator.emulatorOnlyExports, productionTestExports, ...(productionTestExports.length ? { runtimeEnvironment: PRODUCTION_TEST_ENVIRONMENT, feedbackRetention } : {}),
+  const manifest = { schemaVersion: 1, ...metadata, region: 'asia-southeast1', inventory: promotion.inventory, heldExports: promotion.heldExports, emulatorOnlyExports: emulator.emulatorOnlyExports, productionTestExports, ...(productionTestExports.length ? { runtimeEnvironment: PRODUCTION_TEST_ENVIRONMENT, feedbackRetention } : retiredSePay.size ? { runtimeEnvironment: LIVE_PURCHASE_ENVIRONMENT } : {}),
     files: files(stage), sourcePolicy: 'precompiled-package-no-dotenv-no-rebuild' };
   writeFileSync(join(stage, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   return verify(stage, candidate.sha, candidate.tag);

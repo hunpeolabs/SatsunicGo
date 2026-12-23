@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { disabledSePayMetadata, LIVE_PURCHASE_ENVIRONMENT, LIVE_PURCHASE_ENV_BYTES } from './disabled-sepay.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { assertDemoBindings, assertOnlyDemoReferences } from './preflight.mjs';
@@ -73,6 +74,8 @@ export function verifyProductionTestEnvironment(root, manifest) {
   const names=productionTestMetadata(rows),file=join(root,PRODUCTION_TEST_ENV_FILE);
   if(names.size){
     if(JSON.stringify(manifest.runtimeEnvironment)!==JSON.stringify(PRODUCTION_TEST_ENVIRONMENT)||!existsSync(file)||readFileSync(file,'utf8')!==PRODUCTION_TEST_ENV_BYTES)throw Error('PRODUCTION_TEST_ENVIRONMENT_MISMATCH');
+  } else if (disabledSePayMetadata(manifest.inventory).size) {
+    if(JSON.stringify(manifest.runtimeEnvironment)!==JSON.stringify(LIVE_PURCHASE_ENVIRONMENT)||!existsSync(file)||readFileSync(file,'utf8')!==LIVE_PURCHASE_ENV_BYTES)throw Error('LIVE_PURCHASE_ENVIRONMENT_MISMATCH');
   } else if(manifest.runtimeEnvironment!==undefined||existsSync(file))throw Error('UNEXPECTED_PRODUCTION_TEST_ENVIRONMENT');
   return names;
 }

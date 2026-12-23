@@ -36,6 +36,7 @@ import {
 } from "../../../packages/domain/ask-web";
 import { geminiResearch, researchReservation } from "./research-gemini";
 import { vertexResearchTransport } from "./research-transport";
+import { admitSharedAskReservation } from "./ask-cost-policy";
 import { modelPausedError } from "./model-pause";
 import { readRiskGrant, riskTransport, type RiskAdmission } from "../security/risk-admission";
 
@@ -146,6 +147,7 @@ export async function runWebDiscovery(
       settings,
       merchants,
       ledger,
+      pilot,
       prior,
       demoPolicy,
     ] = await Promise.all([
@@ -155,6 +157,7 @@ export async function runWebDiscovery(
       tx.get(db.doc(paths.discovery)),
       tx.get(db.doc(paths.merchants)),
       tx.get(budget),
+      isDemoResearchUser(uid) ? Promise.resolve(null) : tx.get(db.doc("aiPilotBudget/lifetime")),
       tx.get(ref),
       isDemoResearchUser(uid)
         ? tx.get(db.doc(demoResearch.admissionPath))
@@ -222,6 +225,7 @@ export async function runWebDiscovery(
               ? 0
               : 50000,
           );
+      if (!demo) admitSharedAskReservation(pilot?.data(), ledger.data(), reservedVnd - Number(ledger.data()?.reservedVnd), now);
     } catch {
       throw new HttpsError(
         "resource-exhausted",

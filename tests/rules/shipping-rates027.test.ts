@@ -91,9 +91,11 @@ it("RATES027 draft save isolated, explicitpublish authoritative, delete tombston
     origin: "published",
   });
   const changed = structuredClone(config);
-  changed.rows[0].amountMinor = 123;
+  const active = activeShippingRates(config);
+  if (!active) throw Error("US shipping projection required");
+  changed.rows.find((row) => row.id === active.rows[0].id)!.amountMinor = 123;
   await invoke({ ...mutation("save", 2), config: changed });
-  expect((await publicRead()).config?.rows[0].amountMinor).toBe(1300000);
+  expect((await publicRead()).config?.rows[0].amountMinor).toBe(active.rows[0].amountMinor);
   const del = mutation("delete", 3);
   expect(await invoke(del)).toEqual({
     version: 4,

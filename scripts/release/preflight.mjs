@@ -5,6 +5,7 @@ import process from 'node:process';
 import console from 'node:console';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { DISABLED_SEPAY_SOURCE, DISABLED_SEPAY_SOURCE_SHA256, disabledSePayMetadata } from './disabled-sepay.mjs';
 const REGION='asia-southeast1';
 const triggerConstructors=new Map([['firebase-functions/v2/https',new Set(['onCall','onRequest'])],['firebase-functions/v2/scheduler',new Set(['onSchedule'])],['firebase-functions/v2/firestore',new Set(['onDocumentCreated','onDocumentWritten'])]]);
 // Exact source-owned emulator exports, never a generic conditional-export parser.
@@ -195,6 +196,18 @@ export function preflight({root,project}) {
     emulatorOnlyExports.push(trigger);
     return true;
   }
+  function disabledSePayExport(m,name) {
+    const spec=emulatorExports.get(name), declaration=m.declarations.get(name), initializer=declaration?.initializer;
+    if(!spec?.guard || !initializer || !ts.isIdentifier(initializer) || m.imports.get(initializer.text)?.from!=='./purchase-sepay-disabled')return false;
+    if(m.relative!=='functions/src/index.ts'||m.exports.get(name)?.local!==name||m.exports.get(name)?.from||!(declaration.parent.flags&ts.NodeFlags.Const)||declaration.parent.declarations.length!==1||m.imports.get(initializer.text)?.name!==name)throw Error('DISABLED_SEPAY_SOURCE_SHAPE');
+    const imported=m.ast.statements.filter(node=>ts.isImportDeclaration(node)&&ts.isStringLiteral(node.moduleSpecifier)&&node.moduleSpecifier.text==='./purchase-sepay-disabled'&&node.importClause?.namedBindings&&ts.isNamedImports(node.importClause.namedBindings)).flatMap(node=>node.importClause.namedBindings.elements).filter(item=>item.name.text===initializer.text);
+    if(imported.length!==1)throw Error('DISABLED_SEPAY_SOURCE_SHAPE');
+    assertOnlyDemoReferences(m.ast,initializer.text,new Set([imported[0].name,initializer]));
+    assertOnlyDemoReferences(m.ast,name,new Set([declaration.name,imported[0].propertyName]));
+    const trigger=resolve(DISABLED_SEPAY_SOURCE,name);
+    if(hashes[DISABLED_SEPAY_SOURCE]!==DISABLED_SEPAY_SOURCE_SHA256||trigger.kind!==spec.kind||trigger.region!==REGION)throw Error('DISABLED_SEPAY_SOURCE_UNREVIEWED');
+    inventory.push(trigger);return true;
+  }
   function productionTestExport(m,name) {
     const spec=emulatorExports.get(name),declaration=m.declarations.get(name),conditional=declaration?.initializer;
     if(!spec?.guard || !conditional || !ts.isConditionalExpression(conditional) || !ts.isIdentifier(conditional.condition) || conditional.condition.text!=='productionSePay')return false;
@@ -233,7 +246,7 @@ export function preflight({root,project}) {
     if(functions.length!==1||functions[0]?.source!=='functions'||functions[0]?.codebase!=='satsunicgo'||functions[0]?.runtime!=='nodejs22')fail('FUNCTIONS_CONFIG_MISMATCH');
     const pkg=attempt('FUNCTIONS_PACKAGE_INVALID',()=>json('functions/package.json'));if(pkg?.engines?.node!=='22')fail('NODE_ENGINE_MISMATCH');
     for(const [name,relative]of Object.entries({firestoreRules:config.firestore?.rules,firestoreIndexes:config.firestore?.indexes,storageRules:config.storage?.rules}))attempt('MISSING_OR_UNSAFE_'+name,()=>name==='firestoreIndexes'?json(relative):read(relative));
-    attempt('FUNCTION_INVENTORY_INVALID',()=>{const m=module('functions/src/index.ts');for(const name of m.exports.keys()){if(productionTestExport(m,name)||emulatorExport(m,name))continue;const trigger=resolve('functions/src/index.ts',name);inventory.push(trigger);if(trigger.region!==REGION)fail('FUNCTION_REGION_MISMATCH');}});
+    attempt('FUNCTION_INVENTORY_INVALID',()=>{const m=module('functions/src/index.ts');for(const name of m.exports.keys()){if(disabledSePayExport(m,name)||productionTestExport(m,name)||emulatorExport(m,name))continue;const trigger=resolve('functions/src/index.ts',name);inventory.push(trigger);if(trigger.region!==REGION)fail('FUNCTION_REGION_MISMATCH');}});
     const rewrites=config.hosting?.rewrites??[];
     const canonical=[...Object.entries(requiredRoutes).map(([source,functionId])=>({source,function:{functionId,region:REGION}})),{source:'**',destination:'/shell.html'}];
     if(JSON.stringify(rewrites)!==JSON.stringify(canonical))fail('REWRITE_ORDER_OR_EXTRA_MISMATCH');
@@ -267,6 +280,7 @@ export function preflight({root,project}) {
       }
     });
   }
+  attempt('DISABLED_SEPAY_SET_INVALID',()=>disabledSePayMetadata(inventory));
   return {status:'PREPARED_NOT_DEPLOYED',readiness:'NOT_READY',localChecks:errors.length?'FAILED':'PASSED',project:project==='satsunicgo'?'satsunicgo':'REJECTED',region:REGION,inventory,emulatorOnlyExports,productionTestExports,hashes,errors,compiledLibraryFreshness:'UNVERIFIED_NO_SOURCE_BUILD_MANIFEST',cloud:'NOT_CHECKED',publicConfiguration:'NOT_CHECKED',limits:['Source inventory is not deployed inventory','No runtime imports, credentials, provider, network or deployment checks','Static option uses checked only in parsed modules; no whole-program side-effect or runtime proof','Only entry CSS/JS bindings checked; chunk graph and application configuration not fully certified']};
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
