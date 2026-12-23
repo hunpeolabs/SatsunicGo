@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { SEMVER, SHA } from './release.mjs';
 import { preflight, exactDemoCondition, assertDemoBindings, assertOnlyDemoReferences } from './preflight.mjs';
 import ts from 'typescript';
-import { assertCompiledDisabledSePayExports, assertDisabledSePayModule, disabledSePayMetadata, LIVE_PURCHASE_ENVIRONMENT, LIVE_PURCHASE_ENV_BYTES } from './disabled-sepay.mjs';
+import { assertCompiledDisabledSePayExports, assertDisabledSePayModule, disabledSePayMetadata, assertPausedAskArtifact, retainPausedAskEndpoints, LIVE_PURCHASE_ENVIRONMENT, LIVE_PURCHASE_ENV_BYTES } from './disabled-endpoints.mjs';
 import { retentionMetadata, assertRetentionSourceIndexes, verifyRetentionArtifact, RETENTION_FILE } from './feedback-retention.mjs';
 import { assertCompiledProductionTestExports, verifyProductionTestEnvironment, PRODUCTION_TEST_ENV_FILE, PRODUCTION_TEST_ENVIRONMENT, PRODUCTION_TEST_ENV_BYTES } from './production-test.mjs';
 
@@ -206,8 +206,10 @@ export function verify(root, expectedSha, expectedTag) {
   // Verification of an already stripped artifact accepts only harmless void0 declarations.
   verifyProductionTestEnvironment(root, manifest);
   verifyRetentionArtifact(root, manifest);
+  const compiledEntry = readFileSync(join(root, 'deployment/functions', pkg.main), 'utf8');
   assertDisabledSePayModule(join(root, 'deployment/functions'), manifest.inventory);
-  excludeEmulatorOnlyExports(readFileSync(join(root, 'deployment/functions', pkg.main), 'utf8'), [], manifest.productionTestExports ?? [], manifest.inventory);
+  assertPausedAskArtifact(join(root, 'deployment/functions'), compiledEntry, manifest.inventory);
+  excludeEmulatorOnlyExports(compiledEntry, [], manifest.productionTestExports ?? [], manifest.inventory);
   for (const key of ['dist/release-version.json', 'functions/release.json']) {
     const metadata = JSON.parse(readFileSync(join(root, 'deployment', key), 'utf8'));
     if (metadata.tag !== expectedTag || metadata.sha !== expectedSha) throw Error('VERSION_METADATA_MISMATCH');
@@ -342,7 +344,8 @@ export function create(root, stage, candidatePath, notesPath = join(root, 'relea
   const emulator = excludeEmulatorOnlyExports(readFileSync(entryPath, 'utf8'), check.emulatorOnlyExports, productionTestExports, check.inventory);
   if (productionTestExports.length) writeFileSync(join(stage, PRODUCTION_TEST_ENV_FILE), PRODUCTION_TEST_ENV_BYTES);
   else if (retiredSePay.size) writeFileSync(join(stage, PRODUCTION_TEST_ENV_FILE), LIVE_PURCHASE_ENV_BYTES);
-  const promotion = applyProductionHolds(emulator.compiled, check.inventory, productionTestExports.length > 0);
+  const heldPromotion = applyProductionHolds(emulator.compiled, check.inventory, productionTestExports.length > 0);
+  const promotion = retiredSePay.size ? retainPausedAskEndpoints(root, join(stage, 'deployment/functions'), heldPromotion) : heldPromotion;
   writeFileSync(entryPath, promotion.compiled);
   pkg.version = candidate.tag.slice(1);
   // Deployment package contains precompiled JavaScript; managed Node build must not invoke tsc.

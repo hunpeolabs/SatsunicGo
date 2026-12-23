@@ -5,7 +5,7 @@ import process from 'node:process';
 import console from 'node:console';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { DISABLED_SEPAY_SOURCE, DISABLED_SEPAY_SOURCE_SHA256, disabledSePayMetadata } from './disabled-sepay.mjs';
+import { DISABLED_SEPAY_SOURCE, DISABLED_SEPAY_SOURCE_SHA256, disabledSePayMetadata } from './disabled-endpoints.mjs';
 const REGION='asia-southeast1';
 const triggerConstructors=new Map([['firebase-functions/v2/https',new Set(['onCall','onRequest'])],['firebase-functions/v2/scheduler',new Set(['onSchedule'])],['firebase-functions/v2/firestore',new Set(['onDocumentCreated','onDocumentWritten'])]]);
 // Exact source-owned emulator exports, never a generic conditional-export parser.

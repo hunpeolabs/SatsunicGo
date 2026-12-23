@@ -13,7 +13,7 @@ import { nextVersion, chooseCandidate, commitNotes, compareVersions, validateDep
 import { create, verify, digest, deploymentConfig, deploymentLockSeed, assertLockedVersions, applyProductionHolds, HELD_EXPORTS, prepareWorkspace, REQUIRED_FUNCTION_ASSETS, excludeEmulatorOnlyExports } from '../../scripts/release/artifact.mjs';
 import { checkInventory, verifyHosting, assertStableHostingRelease, readHostingRelease, readFunctionSource, waitForActiveInventory, verifyRetryReadback, verifyRuntimeEnvironment } from '../../scripts/release/verify-production.mjs';
 import { retryAdmission, installReviewedRetryPrompt, deploymentArguments } from '../../scripts/release/reviewed-retries.mjs';
-import { assertCompiledDisabledSePayExports, assertDisabledSePayModule, DISABLED_SEPAY_SOURCE, LIVE_PURCHASE_ENVIRONMENT, LIVE_PURCHASE_ENV_BYTES } from '../../scripts/release/disabled-sepay.mjs';
+import { assertCompiledDisabledSePayExports, assertDisabledSePayModule, assertPausedAskArtifact, retainPausedAskEndpoints, DISABLED_SEPAY_SOURCE, LIVE_PURCHASE_ENVIRONMENT, LIVE_PURCHASE_ENV_BYTES } from '../../scripts/release/disabled-endpoints.mjs';
 import { verifyProductionTestEnvironment, assertCompiledProductionTestExports, PRODUCTION_TEST_ENVIRONMENT, PRODUCTION_TEST_ENV_BYTES, PRODUCTION_TEST_ENV_FILE } from '../../scripts/release/production-test.mjs';
 import { RETENTION_INDEXES, RETENTION_INDEX_DIGEST, RETENTION_FILE, RETENTION_SCHEDULER, retentionMetadata, assertRetentionSourceIndexes, assertRetentionWorkflow, retentionRequest, ensureRetentionIndexes, verifyRetentionScheduler, readRetentionReadiness, retentionReadinessDigest } from '../../scripts/release/feedback-retention.mjs';
 import { assetDecision } from '../../scripts/release/assets.mjs';
@@ -1273,4 +1273,14 @@ test('live release explicitly removes the old test runtime and verifies the disa
   assert.doesNotThrow(()=>assertDisabledSePayModule(join(repositoryRoot,'functions'),disabledSePayRows));
   put(root,PRODUCTION_TEST_ENV_FILE,PRODUCTION_TEST_ENV_BYTES);
   assert.throws(()=>verifyProductionTestEnvironment(root,manifest),/LIVE_PURCHASE_ENVIRONMENT_MISMATCH/);
+});
+
+test('live release retains paused Ask API names only after stripping original workflow and cleanup', () => {
+  const originalHolds=['askWorkflow','currentAskConversation','askFeedbackCleanup','maintenance'];
+  const result=retainPausedAskEndpoints(repositoryRoot,join(repositoryRoot,'functions'),{compiled:'',inventory:[],heldExports:originalHolds});
+  assert.deepEqual(result.inventory.map(row=>row.name),originalHolds.slice(0,3));
+  assert.deepEqual(result.heldExports,['maintenance']);
+  assert.doesNotThrow(()=>assertPausedAskArtifact(join(repositoryRoot,'functions'),result.compiled,result.inventory));
+  assert.throws(()=>assertPausedAskArtifact(join(repositoryRoot,'functions'),result.compiled.replace('./ai/ask-paused-endpoints','./ai/ask-workflow'),result.inventory),/PAUSED_ASK/);
+  assert.throws(()=>retainPausedAskEndpoints(repositoryRoot,join(repositoryRoot,'functions'),{compiled:'',inventory:[],heldExports:[]}),/ORIGINAL_HOLD_REQUIRED/);
 });

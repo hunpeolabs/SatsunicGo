@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import { disabledSePayMetadata, LIVE_PURCHASE_ENVIRONMENT, LIVE_PURCHASE_ENV_BYTES } from './disabled-sepay.mjs';
+import { disabledSePayMetadata, LIVE_PURCHASE_ENVIRONMENT, LIVE_PURCHASE_ENV_BYTES } from './disabled-endpoints.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { assertDemoBindings, assertOnlyDemoReferences } from './preflight.mjs';

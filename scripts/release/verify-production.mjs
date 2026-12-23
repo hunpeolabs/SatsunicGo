@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { digest, verify } from './artifact.mjs';
-import { disabledSePayMetadata, LIVE_PURCHASE_ENVIRONMENT } from './disabled-sepay.mjs';
+import { disabledSePayMetadata, LIVE_PURCHASE_ENVIRONMENT } from './disabled-endpoints.mjs';
 import { readRetentionReadiness, retentionRequest, retentionReadinessDigest } from './feedback-retention.mjs';
 
 const projection = 'json(name,url,state,buildConfig.source,serviceConfig.revision,serviceConfig.environmentVariables,serviceConfig.uri,serviceConfig.serviceAccountEmail,labels,eventTrigger.retryPolicy)';
