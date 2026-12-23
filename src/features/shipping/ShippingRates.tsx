@@ -13,15 +13,17 @@ import { Link } from "react-router-dom";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth, callService, configured, login } from "../../shared/firebase";
 import {
+  activeShippingRates,
   calculateShippingRate,
   shippingRateConfigSchema,
-  vietCargoReferenceRates,
+  storedShippingRateConfigSchema,
+  satsunicgoReferenceRates,
   type ShippingRateConfig,
   type ShippingRateRow,
   type ShippingRatesSnapshot,
   type ShippingRatesPublicSnapshot,
 } from "../../../packages/domain/shipping-rates";
-import { CrmHeading, CrmState } from "../crm/CrmPresentation";
+import { CrmHeading, CrmState } from "../commerce-admin/CrmPresentation";
 import {
   filterRateRows,
   filterConditions,
@@ -43,6 +45,15 @@ const money = (n: number, currency: "VND" | "USD") =>
   new Intl.NumberFormat("vi-VN", { style: "currency", currency }).format(
     currency === "USD" ? n / 100 : n,
   );
+function loadedConfig(value: unknown): ShippingRateConfig | null {
+  if (value === null) return null;
+  const parsed = storedShippingRateConfigSchema.safeParse(value);
+  if (!parsed.success)
+    throw new Error(
+      "Bảng giá cần được kiểm tra. Tải lại hoặc nhờ xác nhận cước.",
+    );
+  return parsed.data;
+}
 type Attempt = {
   key: string;
   payload: {
@@ -58,13 +69,13 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
   const [snapshot, setSnapshot] = useState<ShippingRatesSnapshot | null>(null);
   const [draft, setDraft] = useState<ShippingRateConfig | null>(null);
   const [selected, setSelected] = useState("");
-  const [direction, setDirection] = useState<"VN_US" | "US_VN">("VN_US");
+  const [direction, setDirection] = useState<"VN_US" | "US_VN">("US_VN");
   const [service, setService] = useState<"standard" | "express" | "cargo">(
-    "standard",
+    "cargo",
   );
   const [warehouse, setWarehouse] = useState<
     "vietnam" | "texas_cali" | "oregon"
-  >("vietnam");
+  >("texas_cali");
   const inputId = useId();
   const [detailSearch, setDetailSearch] = useState("");
   const [availability, setAvailability] = useState<PriceAvailability>("all");
@@ -103,23 +114,21 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
           uid !== auth?.currentUser?.uid
         )
           return;
-        setSnapshot(result);
-        const config =
-          result.config ?? structuredClone(vietCargoReferenceRates);
+        const savedConfig = loadedConfig(result.config);
+        setSnapshot({ ...result, config: savedConfig });
+        const config = savedConfig ?? structuredClone(satsunicgoReferenceRates);
         setDraft(config);
-        setSelected(config.rows[0].id);
+        setSelected(
+          config.rows.find((row) => row.direction === "US_VN")?.id ?? "",
+        );
       } else {
         const result = await callService<ShippingRatesPublicSnapshot>(
           "shippingRatesPublic",
           {},
         );
         if (!mounted.current || current !== epoch.current) return;
-        if (
-          result.config &&
-          !shippingRateConfigSchema.safeParse(result.config).success
-        )
-          throw new Error("Invalid shipping configuration");
-        setPublicSnapshot(result);
+        const config = loadedConfig(result.config);
+        setPublicSnapshot({ ...result, config });
       }
     } catch (e) {
       if (mounted.current && current === epoch.current)
@@ -265,7 +274,11 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
       }
     }
   }
-  const config = staff ? draft : publicSnapshot?.config;
+  const config = staff
+    ? draft
+    : publicSnapshot?.config
+      ? activeShippingRates(publicSnapshot.config)
+      : null;
   const rows =
     config?.rows.filter(
       (r) =>
@@ -386,28 +399,7 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
         )}
         <div className="rateCalculator" aria-busy={busy}>
           <div className="rateInputs">
-            <div
-              className={`rateDirections${staff ? "" : " publicTabs"}`}
-              data-direction={direction}
-              aria-label="Chiều gửi"
-            >
-              {(["VN_US", "US_VN"] as const).map((next) => (
-                <button
-                  key={next}
-                  type="button"
-                  aria-pressed={direction === next}
-                  onClick={() => {
-                    if (direction === next) return;
-                    setDirection(next);
-                    setWarehouse(next === "VN_US" ? "vietnam" : "texas_cali");
-                    setService(next === "VN_US" ? "standard" : "cargo");
-                    setProduct("");
-                  }}
-                >
-                  {next === "VN_US" ? "Việt Nam → Mỹ" : "Mỹ → Việt Nam"}
-                </button>
-              ))}
-            </div>
+            <p className="rateActiveRoute">Mỹ → Việt Nam</p>
             <div className="ratePublicFields">
               {direction === "VN_US" ? (
                 <label>
@@ -551,25 +543,9 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
                 </span>
               </div>
               <p className="rateDetailHint">
-                Chiều gửi, kho và dịch vụ dùng chung với phần tính cước ở trên.
+                Chọn kho để xem các mức cước tương ứng.
               </p>
               <div className="rateDetailToolbar">
-                <label>
-                  Chiều gửi
-                  <select
-                    value={direction}
-                    onChange={(event) => {
-                      const next = event.target.value as typeof direction;
-                      setDirection(next);
-                      setWarehouse(next === "VN_US" ? "vietnam" : "texas_cali");
-                      setService(next === "VN_US" ? "standard" : "cargo");
-                      setProduct("");
-                    }}
-                  >
-                    <option value="VN_US">Việt Nam → Mỹ</option>
-                    <option value="US_VN">Mỹ → Việt Nam</option>
-                  </select>
-                </label>
                 <label>
                   {direction === "VN_US" ? "Dịch vụ" : "Kho gửi"}
                   {direction === "VN_US" ? (
@@ -715,7 +691,7 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
                 )}
               </div>
               <div ref={conditionResults} className="rateConditionGroups">
-                {(["general", "VN_US", "US_VN"] as const).map((group) => {
+                {(["general", "US_VN"] as const).map((group) => {
                   const items = conditions.filter(
                     (item) => item.group === group,
                   );
@@ -724,9 +700,7 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
                       <h3>
                         {group === "general"
                           ? "Điều kiện chung"
-                          : group === "VN_US"
-                            ? "Việt Nam → Mỹ"
-                            : "Mỹ → Việt Nam"}
+                          : "Mỹ → Việt Nam"}
                       </h3>
                       <ul>
                         {items.map((item) => (
@@ -744,26 +718,20 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
                     : "Chưa có điều kiện vận chuyển trong bảng giá."}
                 </p>
               )}
-              <div className="rateSourceLinks">
-                {[...new Set(config.sourceUrls)].map((url, index) => (
-                  <a
-                    key={url}
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Nguồn VietCargo ·{" "}
-                    {url.includes("vietnam-di-my") ||
-                    url.includes("viet-nam-di-my")
-                      ? "Việt Nam → Mỹ"
-                      : url.includes("my-ve-viet-nam") ||
-                          url.includes("my-di-viet-nam") ||
-                          url.includes("bang-gia-ship-hang-tu-my")
-                        ? "Mỹ → Việt Nam"
-                        : `Nguồn ${index + 1}`}
-                  </a>
-                ))}
-              </div>
+              {config.sourceUrls.length > 0 && (
+                <div className="rateSourceLinks">
+                  {[...new Set(config.sourceUrls)].map((url, index) => (
+                    <a
+                      key={url}
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Thông tin cước Satsunicgo · Nguồn {index + 1}
+                    </a>
+                  ))}
+                </div>
+              )}
             </details>
           </>
         )}
@@ -775,15 +743,16 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
     <section className={`shippingRates${staff ? " admin096" : ""}`}>
       <CrmHeading
         title={staff ? "Cấu hình cước vận chuyển" : "Cước vận chuyển"}
-        reload={<button disabled={busy || uncertain} onClick={() => void load()}>
+        reload={
+          <button disabled={busy || uncertain} onClick={() => void load()}>
             Tải lại bảng giá
-          </button>}
-
+          </button>
+        }
       />
       <p>
-        Cước vận chuyển theo biểu phí VietCargo, chiều vận chuyển và khối lượng.
-        Nhân viên xác nhận tổng phí trước khi gửi; bảng giá không xác nhận ngày
-        đến của đơn.
+        Cước vận chuyển theo biểu phí Satsunicgo, chiều vận chuyển và khối
+        lượng. Nhân viên xác nhận tổng phí trước khi gửi; bảng giá không xác
+        nhận ngày đến của đơn.
       </p>
       {busy && <CrmState kind="loading" title="Đang tải hoặc lưu bảng giá…" />}
       {error && (
@@ -812,7 +781,7 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
             {staff
               ? "Bản nháp; chỉ thay đổi công khai sau khi công bố"
               : publicSnapshot?.origin === "reference"
-                ? "Biểu phí áp dụng theo nguồn VietCargo"
+                ? "Biểu phí áp dụng theo nguồn Satsunicgo"
                 : "Bảng giá đã công bố"}
           </p>
           <div className="rateFilters">
@@ -828,7 +797,9 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
                   setProduct("");
                 }}
               >
-                <option value="VN_US">Việt Nam → Mỹ</option>
+                <option value="VN_US" disabled>
+                  Việt Nam → Mỹ · Tạm ngừng
+                </option>
                 <option value="US_VN">Mỹ → Việt Nam</option>
               </select>
             </label>
@@ -897,7 +868,7 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
           </div>
           <p role="status">
             {quote?.status === "estimate"
-              ? `Cước vận chuyển theo biểu phí VietCargo: ${money(quote.freightMinor, quote.currency)}. Chưa cộng thông quan, thuế, phụ thu hoặc bảo hiểm.`
+              ? `Cước vận chuyển theo biểu phí Satsunicgo: ${money(quote.freightMinor, quote.currency)}. Chưa cộng thông quan, thuế, phụ thu hoặc bảo hiểm.`
               : "Cần xác nhận báo giá cho lựa chọn này; không nội suy hoặc làm tròn lên mốc giá khác."}
           </p>
           <div className="rateTableWrap">
@@ -938,14 +909,10 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
                 <li key={i}>{c}</li>
               ))}
             </ul>
-            {config.sourceUrls.map((url) => (
+            {config.sourceUrls.map((url, index) => (
               <p key={url}>
                 <a href={url} target="_blank" rel="noopener noreferrer">
-                  Nguồn VietCargo ·{" "}
-                  {url.includes("vietnam-di-my") ||
-                  url.includes("viet-nam-di-my")
-                    ? "Việt Nam → Mỹ"
-                    : "Mỹ → Việt Nam"}
+                  Thông tin cước Satsunicgo · Nguồn {index + 1}
                 </a>
               </p>
             ))}
@@ -967,8 +934,8 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
             <button
               disabled={busy || uncertain}
               onClick={() => {
-                setDraft(structuredClone(vietCargoReferenceRates));
-                setSelected(vietCargoReferenceRates.rows[0].id);
+                setDraft(structuredClone(satsunicgoReferenceRates));
+                setSelected(satsunicgoReferenceRates.rows[0].id);
               }}
             >
               Tạo bản nháp từ bảng nguồn
@@ -1055,7 +1022,9 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
                             )
                           }
                         >
-                          <option value="VN_US">Việt Nam → Mỹ</option>
+                          <option value="VN_US" disabled>
+                            Việt Nam → Mỹ · Tạm ngừng
+                          </option>
                           <option value="US_VN">Mỹ → Việt Nam</option>
                         </select>
                       </label>
@@ -1194,7 +1163,7 @@ export function ShippingRates({ staff = false }: { staff?: boolean }) {
                       disabled={draft.rows.length >= 160}
                       onClick={() => {
                         const row = {
-                          ...vietCargoReferenceRates.rows[0],
+                          ...satsunicgoReferenceRates.rows[0],
                           id: `custom-${crypto.randomUUID()}`,
                           label: "Dòng giá mới",
                           pricing: "quote" as const,
@@ -1366,8 +1335,7 @@ function ShippingRateSupport({ context }: { context: string }) {
     try {
       await login();
     } catch {
-      if (current === generation.current)
-        setError("Chưa đăng nhập được. Thử lại.");
+      // The shared sign-in screen owns provider recovery.
     } finally {
       if (current === generation.current) {
         running.current = false;

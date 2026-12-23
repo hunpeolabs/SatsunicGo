@@ -1,4 +1,5 @@
 import { z } from "zod";
+export * from "./service-availability";
 export const money = z.number().int().nonnegative().max(1_000_000_000_000);
 export const market = z.enum(["US", "JP", "KR"]);
 export const roles = [
@@ -11,6 +12,8 @@ export const roles = [
   "CONTENT_EDITOR",
 ] as const;
 export type Role = (typeof roles)[number];
+import type { OrderPricing } from "./us-purchase";
+export const weightLbSchema = z.number().positive().max(1000).refine(value => Math.abs(value * 1000 - Math.round(value * 1000)) < 0.000001);
 export const itemSchema = z
   .object({
     name: z.string().trim().min(2).max(200),
@@ -25,6 +28,8 @@ export const itemSchema = z
     variant: z.string().max(200).default(""),
     condition: z.enum(["new", "used", "any"]).optional(),
     unitSourceMinor: money.positive().optional(),
+    unitPriceVnd: money.positive().optional(),
+    weightLb: weightLbSchema.optional(),
   })
   .strict();
 export const requestSchema = z
@@ -165,6 +170,10 @@ export const stageLabels: Record<Stage, string> = {
 };
 export type Order = {
   checkoutId?: string;
+  orderPricing?: OrderPricing;
+  paymentMethod?: "BANK_TRANSFER";
+  paymentProvider?: string;
+  paymentStatus?: "paid";
   latestReceiptId?: string;
   balanceCheckoutId?: string | null;
   actualSourceMinor?: number;
@@ -258,7 +267,7 @@ export function canDispatch(o: Order) {
   );
 }
 export function orderStageLabel(o: Order) {
-  if (o.upfront && o.stage === "PACKED")
+  if (o.upfront && !o.orderPricing && o.stage === "PACKED")
     return o.finalApproved ? "Chờ thanh toán chi phí còn lại" : "Chờ duyệt chi phí cuối";
   if (o.upfront && o.stage === "QUOTE_ACCEPTED")
     return o.collected - o.refunded - (o.refundReserved ?? 0) >=
@@ -284,6 +293,7 @@ export function catalogPayable(o: Order) {
   return safeMoney(o.finalTotal);
 }
 export function purchaseAmount(o: Order) {
+  if (o.orderPricing && o.finalApproved && o.finalTotal !== undefined) return safeMoney(o.finalTotal);
   return o.upfront
     ? o.upfront.initialTotal
     : o.purchaseKind === "catalog"
@@ -388,6 +398,8 @@ export function evolve(
   action: Action,
   payload: unknown,
   now: number,
+  // Internal server evidence only; never populated from a customer payload.
+  context?: { parcelDeliveryConfirmed?: true },
 ): Order {
   const o = { ...input };
   const guard = (ok: unknown) => {
@@ -542,7 +554,7 @@ export function evolve(
       guard(
         o.stage === "PACKED" &&
           o.packingComplete &&
-          o.purchaseKind !== "catalog",
+          o.purchaseKind !== "catalog" && !o.orderPricing,
       );
       if (
         o.consolidatedFreight &&
@@ -602,7 +614,7 @@ export function evolve(
         .parse(payload);
       guard(
         o.stage === "DELIVERED" &&
-          !!o.tracking &&
+          (!!o.tracking || context?.parcelDeliveryConfirmed === true) &&
           canDispatch({ ...o, stage: "READY_TO_SHIP" }),
       );
       o.stage = "COMPLETED";

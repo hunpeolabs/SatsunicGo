@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CrmIcon } from "../crm/CrmPresentation";
+import { CrmIcon } from "../commerce-admin/CrmPresentation";
 
 export function OperationsEmpty({
   title,

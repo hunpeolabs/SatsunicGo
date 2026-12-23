@@ -1,3 +1,7 @@
+import {
+  isPurchaseMarketActive,
+  purchaseUnavailableMessage,
+} from "../../../packages/domain/service-availability";
 import { createHash } from "node:crypto";
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -144,6 +148,8 @@ export const askResearchCommand = onCall(config, async (req) => {
     if (command.action === "approve") {
       const p = policy(settings.data(), now),
         offer = command.offer;
+      if (!isPurchaseMarketActive(offer.market))
+        throw new HttpsError("failed-precondition", purchaseUnavailableMessage);
       if (
         offer.observedAt > now ||
         offer.expiresAt <= now ||
@@ -189,6 +195,8 @@ export const askResearchSearch = onCall(config, async (req) => {
       "invalid-argument",
       "Nhập sản phẩm và thị trường cần tìm.",
     );
+  if (!isPurchaseMarketActive(input.data.market))
+    throw new HttpsError("failed-precondition", purchaseUnavailableMessage);
   const db = getFirestore(),
     now = Date.now();
   const terms = productQuery(input.data.query).terms.filter((term) =>
@@ -276,6 +284,8 @@ export const askResearchSelect = onCall(config, async (req) => {
       total = quotaCount((await tx.get(globalQuota)).data()?.count, 50),
       record = await tx.get(db.doc(`askResearchOffers/${input.data.id}`)),
       offer = currentResearchOffer(record.data(), record.id, p, Date.now());
+    if (offer && !isPurchaseMarketActive(offer.market))
+      throw new HttpsError("failed-precondition", purchaseUnavailableMessage);
     if (
       !offer ||
       offer.version !== input.data.version ||

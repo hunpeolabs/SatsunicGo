@@ -9,12 +9,6 @@ import "./products-catalog.css";
 import "../../shared/public-tabs.css";
 import { AddToCart } from "../cart/AddToCart";
 
-const markets = [
-  ["", "Tất cả"],
-  ["US", "Mỹ"],
-  ["JP", "Nhật Bản"],
-  ["KR", "Hàn Quốc"],
-] as const;
 const normalize = (text: string) =>
   text
     .normalize("NFD")
@@ -57,7 +51,6 @@ export function ProductsCatalog() {
   const { rows, error, loading, stale, retry, loadMore, hasMore } =
     useCatalogPages();
   const [search, setSearch] = useState("");
-  const [market, setMarket] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const pagination = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -81,17 +74,17 @@ export function ProductsCatalog() {
     );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [hasMore, loading, error, loadMore, rows.length, search, market]);
+  }, [hasMore, loading, error, loadMore, rows.length, search]);
   const filtered = rows.filter(
     (row) =>
-      (!market || row.market === market) &&
+      row.market === "US" &&
       normalize(`${row.title} ${row.category ?? ""}`).includes(
         normalize(search),
       ),
   );
   const initialLoading = loading && !rows.length;
   const initialError = Boolean(error) && !rows.length;
-  const filtering = Boolean(search || market);
+  const filtering = Boolean(search);
   return (
     <section className="page productsPage products074" aria-label="Sản phẩm">
       <div className="products074Toolbar">
@@ -119,22 +112,7 @@ export function ProductsCatalog() {
             </button>
           )}
         </div>
-        <div
-          className="products074Markets publicTabs"
-          role="group"
-          aria-label="Lọc quốc gia mua hàng"
-        >
-          {markets.map(([code, label]) => (
-            <button
-              type="button"
-              key={code}
-              aria-pressed={market === code}
-              onClick={() => setMarket(code)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <span className="products074Markets">Mua hàng tại Mỹ</span>
       </div>
       <CampaignBanner placement="products" />
       <div className="products074Results" aria-busy={loading}>
@@ -183,12 +161,14 @@ export function ProductsCatalog() {
             {filtered.length > 0 ? (
               <div className="catalogGrid">
                 {filtered.map((row, index) => {
-                  const available = catalogProductSchema.safeParse(row).success;
+                  const available =
+                    Boolean(row.weightLb) &&
+                    catalogProductSchema.safeParse(row).success;
                   return (
                     <CatalogCard
                       key={`${row.id}:${row.mediaId}`}
                       id={row.mediaId}
-                productId={row.id}
+                      productId={row.id}
                       slug={row.slug}
                       title={row.title}
                       alt={row.mediaAlt ?? row.title}
@@ -196,14 +176,7 @@ export function ProductsCatalog() {
                     >
                       <div className="productBody">
                         <span className="productCategory">
-                          {[
-                            row.category,
-                            markets.find(
-                              ([code]) => code && code === row.market,
-                            )?.[1],
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
+                          {[row.category, "Mỹ"].filter(Boolean).join(" · ")}
                         </span>
                         <h2>
                           <Link to={`/products/${row.slug}`}>{row.title}</Link>
@@ -212,19 +185,24 @@ export function ProductsCatalog() {
                           {available ? (
                             <>
                               {row.listedPrice!.toLocaleString("vi-VN")} ₫{" "}
-                              <span>trọn gói</span>
+                              <span>/ sản phẩm</span>
                             </>
                           ) : (
                             "Chưa mở đặt mua"
                           )}
                         </p>
-                        {available && <AddToCart key={row.id} product={row} />}
                         <div className="productAction">
-                          <Link to={`/products/${row.slug}`}>Chi tiết</Link>
-                          {available && (
-                            <Link to={`/products/${row.slug}/checkout`}>
-                              Chọn mua <span aria-hidden="true">↗</span>
-                            </Link>
+                          {available ? (
+                            <AddToCart
+                              key={row.id}
+                              product={row}
+                              compact
+                              buyNow
+                            >
+                              <Link to={`/products/${row.slug}`}>Chi tiết</Link>
+                            </AddToCart>
+                          ) : (
+                            <Link to={`/products/${row.slug}`}>Chi tiết</Link>
                           )}
                         </div>
                       </div>
@@ -246,8 +224,8 @@ export function ProductsCatalog() {
                   <p>
                     {filtering
                       ? hasMore
-                        ? "Anh/chị có thể đổi bộ lọc hoặc xem thêm sản phẩm."
-                        : "Anh/chị thử tên khác hoặc đổi bộ lọc nhé."
+                        ? "Anh/chị có thể thử tên khác hoặc xem thêm sản phẩm."
+                        : "Anh/chị thử tên khác nhé."
                       : "Anh/chị có thể gửi món muốn mua qua yêu cầu mua hộ."}
                   </p>
                   {filtering && (
@@ -256,7 +234,6 @@ export function ProductsCatalog() {
                       className="products074Button"
                       onClick={() => {
                         setSearch("");
-                        setMarket("");
                         searchInput.current?.focus();
                       }}
                     >
@@ -296,7 +273,7 @@ export function ProductsCatalog() {
       <aside className="products074Request">
         <div>
           <strong>Chưa có món anh/chị cần?</strong>
-          <p>Gửi yêu cầu để nhận báo giá và thanh toán hai đợt.</p>
+          <p>Thêm món và giá bạn đã tìm hiểu vào giỏ để thanh toán toàn bộ.</p>
         </div>
         <Link to="/request">
           Yêu cầu mua hộ <span aria-hidden="true">↗</span>

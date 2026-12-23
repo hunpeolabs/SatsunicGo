@@ -346,9 +346,7 @@ export function ProductReviews({ productId }: { productId: string }) {
           onClick={() =>
             uid
               ? void check()
-              : void login().catch(() =>
-                  setError("Chưa đăng nhập được. Anh/chị thử lại nhé."),
-                )
+              : void login().catch(() => { /* Shared sign-in recovery. */ })
           }
         >
           {uid

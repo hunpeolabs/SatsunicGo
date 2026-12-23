@@ -9,7 +9,7 @@ import {
 } from "react";
 import { multiFactor, type User } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
-import { db } from "../../shared/firebase";
+import { db, emulatorMode } from "../../shared/firebase";
 import { staffRoles } from "../../shared/staff-access";
 import { pendingMfa, subscribeMfa } from "./mfa";
 import { StaffMfaContext, type StaffMfaState } from "./staff-mfa-context";
@@ -77,7 +77,9 @@ export function StaffMfaSetup({
             if (!active || generation.current !== attempt) return;
             setState({
               user,
-              status: multiFactor(user).enrolledFactors.length
+              // The Auth emulator does not implement TOTP enrollment. Its
+              // demo-only runtime still requires verified, server-read staff access.
+              status: emulatorMode || multiFactor(user).enrolledFactors.length
                 ? "ready"
                 : "setup",
             });

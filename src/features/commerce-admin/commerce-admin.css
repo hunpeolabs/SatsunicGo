@@ -1,0 +1,784 @@
+.commerceShell.workspaceShell {
+  --commerce-ink: #172133;
+  --commerce-muted: #64748b;
+  --commerce-accent: #2053b3;
+  --commerce-border: #e1e6ed;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 100dvh;
+  max-width: none;
+  background: #f5f7fa;
+  color: var(--commerce-ink);
+  font-size: 14px;
+  align-items: start;
+  overflow: visible;
+}
+.commerceSidebar {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 23px 14px 17px;
+  background: #fff;
+  border-right: 1px solid var(--commerce-border);
+  overflow: auto;
+}
+.commerceBrand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  padding: 0 10px;
+  font-weight: 800;
+  font-size: 22px;
+  line-height: 1.15;
+  letter-spacing: -0.8px;
+  color: #102647;
+  text-decoration: none !important;
+}
+.commerceBrand span {
+  color: var(--commerce-accent);
+}
+.commerceBrand small {
+  display: block;
+  flex-basis: 100%;
+  margin-top: 5px;
+  color: var(--commerce-muted);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.commerceSidebar nav,
+.commercePopup nav {
+  display: grid;
+  gap: 5px;
+}
+.commerceSidebar nav a,
+.commercePopup nav a {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 12px;
+  text-decoration: none;
+  font-weight: 550;
+  font-size: 14px;
+  color: #43536a;
+  border-radius: 7px;
+}
+.commerceSidebar nav a:hover,
+.commercePopup nav a:hover {
+  background: #f1f5fa;
+  color: var(--commerce-accent);
+}
+.commerceSidebar nav a.commerceNavActive,
+.commercePopup nav a.commerceNavActive {
+  color: #1549ac;
+  background: #e8effd;
+  font-weight: 700;
+}
+.commerceSidebarFoot {
+  margin-top: auto;
+  padding: 12px;
+  display: grid;
+  gap: 16px;
+  border-top: 1px solid var(--commerce-border);
+  font-size: 13px;
+  color: var(--commerce-muted);
+}
+.commerceMain {
+  min-width: 0;
+  max-width: none;
+}
+.commerceHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 24px;
+  background: #fff;
+  border-bottom: 1px solid var(--commerce-border);
+  min-height: 62px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.commerceBreadcrumb {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.commerceBreadcrumb span {
+  color: #a6afbd;
+  margin: 0 6px;
+}
+.commerceHeaderTools {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-shrink: 0;
+}
+.commerceShell button:not(.accountProfileButton),
+.commerceDialog button {
+  font: inherit;
+}
+.commerceHeaderTools > button,
+.commerceGlobalSearch,
+.commerceHeaderLink,
+.commerceTools > button,
+.commerceTools > a,
+.commercePagination button,
+.commerceFilter button,
+.commerceCard button,
+.commerceDialog button {
+  border: 1px solid var(--commerce-border, #e1e6ed);
+  border-radius: 7px;
+  padding: 8px 12px;
+  background: #fff;
+  color: #253653;
+  cursor: pointer;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.commerceShell .commercePrimary,
+.commerceDialog .commercePrimary {
+  color: #fff;
+  background: #1e4db1;
+  border-color: #1e4db1;
+}
+.commerceShell button:disabled,
+.commerceDialog button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.commerceGlobalSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 170px;
+  justify-content: flex-start;
+  color: #64748b !important;
+}
+.commerceGlobalSearch kbd {
+  font-size: 11px;
+  font-weight: 500;
+  background: #f3f5f8;
+  padding: 2px 4px;
+  border: 1px solid #e4e8ee;
+  border-radius: 4px;
+  margin-left: auto;
+}
+.commerceMobileMenu {
+  display: none;
+}
+.commerceTabs {
+  display: flex;
+  align-items: stretch;
+  gap: 24px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 0 24px;
+  background: white;
+  border-bottom: 1px solid var(--commerce-border);
+}
+.commerceTabs a {
+  padding: 13px 1px 11px;
+  color: #586a80;
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+.commerceTabs a:hover,
+.commerceTabs a.commerceTabActive {
+  color: var(--commerce-accent);
+}
+.commerceTabs a.commerceTabActive {
+  border-bottom-color: var(--commerce-accent);
+  font-weight: 700;
+}
+.commerceBody.workspaceContent {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 26px 26px 48px;
+  min-width: 0;
+  overflow: visible;
+}
+.commercePageTitle {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  margin: 0 0 22px;
+}
+.commercePageTitle h1 {
+  font-size: 25px !important;
+  line-height: 1.22 !important;
+  font-weight: 750 !important;
+  letter-spacing: -0.6px;
+  margin: 0 0 7px !important;
+  color: #18263a;
+}
+.commercePageTitle p {
+  margin: 0;
+  color: var(--commerce-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.commerceTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  align-items: center;
+}
+.commerceTools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.commerceCard {
+  background: white;
+  border: 1px solid var(--commerce-border);
+  border-radius: 10px;
+  padding: 18px;
+  margin-bottom: 20px;
+  min-width: 0;
+}
+.commerceCard h2 {
+  margin: 0 0 14px;
+  color: #283a50;
+  font-size: 17px;
+  font-weight: 700;
+}
+.commerceCard p {
+  line-height: 1.6;
+}
+.commerceRecords .commerceCard {
+  padding: 0;
+}
+.commerceRecords .commerceCard > .commerceTools {
+  padding: 18px;
+}
+.commerceFilter {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 15px;
+  border-bottom: 1px solid var(--commerce-border);
+  flex-wrap: wrap;
+}
+.commerceFilter input,
+.commerceSearch {
+  height: 38px;
+  min-width: 180px;
+  border: 1px solid #d6dfe9;
+  border-radius: 7px;
+  padding: 8px 11px;
+  background: #fff;
+  color: var(--commerce-ink);
+  font: inherit;
+}
+.commerceFilter select,
+.commerceTools select {
+  font: inherit;
+  background: #fff;
+  border: 1px solid #d6dfe9;
+  border-radius: 7px;
+  padding: 8px;
+  color: var(--commerce-ink);
+}
+.commerceTableScroll {
+  max-width: 100%;
+  overflow: auto;
+}
+.commerceTableScroll table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  table-layout: auto;
+}
+.commerceTableScroll th {
+  background: #f7f9fc;
+  color: #596b80;
+  font-size: 12px;
+  text-transform: none;
+  font-weight: 650;
+  padding: 13px 15px;
+  white-space: nowrap;
+  border-bottom: 1px solid #e1e6ed;
+}
+.commerceTableScroll td {
+  padding: 15px;
+  border-bottom: 1px solid #edf0f4;
+  font-size: 13px;
+  vertical-align: middle;
+  color: #334155;
+  overflow-wrap: anywhere;
+}
+.commerceTableScroll tr:hover td {
+  background: #fafbfd;
+}
+.commerceTableScroll td small {
+  display: block;
+  color: var(--commerce-muted);
+  margin-top: 4px;
+}
+.commerceShell button.commerceRecordLink {
+  padding: 0;
+  border: 0;
+  color: #1e4db1;
+  background: transparent;
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  white-space: normal;
+}
+.commerceStatus {
+  display: inline-block;
+  border: 1px solid #dae4f3;
+  border-radius: 5px;
+  background: #f1f6ff;
+  color: #325075;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 7px;
+  white-space: nowrap;
+}
+.commercePagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 15px;
+}
+.commercePagination span {
+  margin-right: auto;
+  color: var(--commerce-muted);
+  font-size: 12px;
+}
+.commerceEmpty {
+  padding: 38px 20px;
+  text-align: center;
+  color: #65758b;
+  margin: 0;
+}
+.commerceError {
+  background: #fff0f0;
+  padding: 12px;
+  border: 1px solid #f6caca;
+  border-radius: 7px;
+  color: #9e2323;
+}
+.commerceNotice {
+  color: #8a530e;
+  background: #fff7e7;
+  border-radius: 5px;
+  padding: 8px 10px;
+}
+.commerceMuted {
+  color: #6a788a;
+  font-size: 13px;
+}
+.commerceDetails {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 0 18px 18px;
+}
+.commerceDetails div {
+  border-bottom: 1px solid #e8edf3;
+  padding: 13px 15px;
+  min-width: 0;
+}
+.commerceDetails dt {
+  font-size: 12px;
+  color: #68798c;
+  margin-bottom: 5px;
+  font-weight: 600;
+}
+.commerceDetails dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-weight: 500;
+}
+.commerceMetrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.commerceMetric {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 15px;
+  background: #fff;
+  border: 1px solid var(--commerce-border);
+  border-radius: 9px;
+  padding: 18px;
+  text-decoration: none;
+  color: var(--commerce-ink);
+}
+.commerceMetric:hover {
+  border-color: #5e80c2;
+}
+.commerceMetric span {
+  font-size: 13px;
+  color: #64748b;
+  font-weight: 550;
+}
+.commerceMetric strong {
+  font-size: 26px;
+  letter-spacing: -0.7px;
+  color: #1d3965;
+}
+.commerceBarRow {
+  display: grid;
+  grid-template-columns: minmax(72px, 1fr) 2fr 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  font-size: 13px;
+}
+.commerceBarRow progress {
+  width: 100%;
+  accent-color: #315db0;
+}
+.commerceBoard {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 245px;
+  gap: 12px;
+  overflow: auto;
+  min-height: 450px;
+  padding-bottom: 12px;
+}
+.commerceLane {
+  background: #e9eef5;
+  border: 1px solid #e0e6ef;
+  border-radius: 8px;
+  padding: 12px;
+  min-height: 300px;
+}
+.commerceLane h2 {
+  font-size: 13px !important;
+  font-weight: 700;
+  margin: 0 0 12px;
+}
+.commerceLane h2 span {
+  color: #6c7e92;
+  font-weight: 500;
+  float: right;
+}
+.commerceLane p {
+  font-size: 12px;
+  color: #6d7a8d;
+}
+.commerceOrderCard {
+  display: grid;
+  gap: 7px;
+  background: #fff;
+  border: 1px solid #d7e0ec;
+  border-radius: 7px;
+  padding: 12px;
+  margin-bottom: 9px;
+  text-decoration: none;
+  color: #233852;
+}
+.commerceOrderCard small {
+  color: #758397;
+  overflow-wrap: anywhere;
+}
+.commerceHelpGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+.commerceSectionSwitch {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 14px;
+}
+.commerceDialog {
+  width: min(620px, calc(100vw - 28px));
+  max-height: 90dvh;
+  overflow: auto;
+  border: 1px solid #d9e1ec;
+  border-radius: 12px;
+  padding: 0;
+  box-shadow: 0 20px 70px #0c1e3e38;
+  color: #172133;
+  background: #fff;
+}
+.commerceDialog::backdrop {
+  background: #14213a66;
+}
+.commerceDialog form {
+  padding: 22px;
+  display: grid;
+  gap: 14px;
+}
+.commerceDialog form header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.commerceDialog h2 {
+  font-size: 20px;
+  font-weight: 750;
+  margin: 0;
+}
+.commerceDialog h3 {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 10px 0;
+}
+.commerceDialog fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+}
+.commerceField {
+  display: grid;
+  gap: 5px;
+  color: #44556a;
+  font-size: 13px;
+  font-weight: 600;
+}
+.commerceField input:not([type="checkbox"]),
+.commerceField select,
+.commerceField textarea {
+  font: inherit;
+  font-weight: 400;
+  color: #18263a;
+  border: 1px solid #cbd6e2;
+  border-radius: 6px;
+  background: #fff;
+  padding: 9px 11px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.commerceField input[type="checkbox"] {
+  justify-self: start;
+  accent-color: #2053b3;
+}
+.commerceDialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #e3e8ef;
+}
+.commerceGroup {
+  border: 1px solid #e1e6ed;
+  border-radius: 8px;
+  padding: 12px;
+}
+.commerceDialog .commerceGroupLine {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #e1e6ed;
+  border-radius: 6px;
+}
+.commerceGroupLine legend {
+  color: #64748b;
+  font-size: 12px;
+  padding: 0 5px;
+}
+.commercePopup {
+  padding: 19px;
+}
+.commercePopupTop {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+.commerceSearchList {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  max-height: 340px;
+  overflow: auto;
+}
+.commerceSearchList li > a,
+.commerceSearchList li > button {
+  display: block;
+  padding: 10px 12px;
+  color: #1f4d9a;
+  text-decoration: none;
+  border-radius: 6px;
+  width: 100%;
+  text-align: left;
+}
+.commerceSearchList li > a:hover,
+.commerceSearchList li > button:hover {
+  background: #edf3ff;
+}
+.commerceShell :is(button, a, input, select, textarea):focus-visible,
+.commerceDialog :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid #2053b3;
+  outline-offset: 2px;
+}
+@media (max-width: 1100px) {
+  .commerceShell.workspaceShell {
+    grid-template-columns: 190px minmax(0, 1fr);
+  }
+  .commerceSidebar {
+    padding: 18px 10px;
+  }
+  .commerceHeader {
+    padding: 12px 16px;
+  }
+  .commerceGlobalSearch {
+    min-width: auto;
+  }
+  .commerceGlobalSearch kbd {
+    display: none;
+  }
+  .commerceBody.workspaceContent {
+    padding: 20px;
+  }
+  .commerceTabs {
+    padding: 0 18px;
+    gap: 19px;
+  }
+}
+@media (max-width: 760px) {
+  .commerceShell.workspaceShell {
+    display: block;
+  }
+  .commerceSidebar {
+    display: none;
+  }
+  .commerceMobileMenu {
+    display: block;
+    border: 0;
+    background: none;
+    color: #293b53;
+    padding: 5px 8px;
+    font-size: 20px !important;
+  }
+  .commerceHeader {
+    position: sticky;
+    top: 0;
+    gap: 5px;
+    min-height: 56px;
+    padding: 10px;
+  }
+  .commerceBreadcrumb {
+    font-size: 12px;
+  }
+  .commerceHeaderTools {
+    gap: 6px;
+  }
+  .commerceGlobalSearch span,
+  .commerceHeaderLink {
+    display: none;
+  }
+  .commerceHeaderTools > button {
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+  .commerceTabs {
+    padding: 0 12px;
+    gap: 17px;
+  }
+  .commerceTabs a {
+    font-size: 13px;
+  }
+  .commerceBody.workspaceContent {
+    padding: 16px 12px 32px;
+  }
+  .commercePageTitle {
+    flex-direction: column;
+    margin-bottom: 16px;
+  }
+  .commercePageTitle h1 {
+    font-size: 22px !important;
+  }
+  .commerceCard {
+    padding: 14px;
+  }
+  .commerceDetails {
+    grid-template-columns: 1fr;
+  }
+  .commerceMetrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .commerceMetric {
+    padding: 13px;
+  }
+  .commerceMetric strong {
+    font-size: 21px;
+  }
+  .commerceFilter input {
+    flex: 1;
+    min-width: 120px;
+  }
+  .commerceTableScroll th,
+  .commerceTableScroll td {
+    padding: 11px;
+    white-space: nowrap;
+  }
+  .commerceTableScroll td:first-child {
+    white-space: normal;
+    min-width: 130px;
+  }
+  .commerceBarRow {
+    grid-template-columns: 1fr 1fr;
+  }
+  .commerceBarRow span:last-child {
+    grid-column: 1/-1;
+  }
+  .commerceDialog form {
+    padding: 16px;
+  }
+}
+.commerceShell.workspaceShell .commerceBody.workspaceContent .commercePrimary {
+  background: #1e4db1;
+  border-color: #1e4db1;
+  color: #fff;
+  text-decoration: none;
+}
+.commerceShell.workspaceShell
+  .commerceBody.workspaceContent
+  .commercePrimary:hover:not(:disabled) {
+  background: #173d90;
+  border-color: #173d90;
+  color: #fff;
+}
+.commerceCatalogImage {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3/2;
+  object-fit: contain;
+  margin-bottom: 13px;
+  border-radius: 6px;
+  background: #f5f7fa;
+}
+.commerceRelated {
+  padding: 18px !important;
+}
+.commerceShell .commercePageTitle .commerceTools {
+  justify-content: flex-end;
+}
+.manualPayments { margin-bottom: 18px; }
+.manualPaymentList article { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid #e3e8f1; }
+.manualPaymentList article p { margin: 4px 0; }
+.manualPaymentList small { overflow-wrap: anywhere; }
+@media (max-width: 650px) { .manualPaymentList article { grid-template-columns: 1fr; align-items: start; } }

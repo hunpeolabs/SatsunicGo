@@ -1,3 +1,8 @@
+import {
+  isPurchaseMarketActive,
+  purchaseUnavailableMessage,
+} from "../../../packages/domain/service-availability";
+import { Link } from "react-router-dom";
 import { linkAnalyticsOrder } from "../../shared/analytics";
 import { LoadingState } from "../../shared/Loading";
 import {
@@ -136,6 +141,7 @@ type EditorReadiness = {
 export function useAskCommerce(
   onRestore: (c: AskConversation) => void,
   enabled = true,
+  hasReferencePhotos: () => boolean = () => false,
 ) {
   const [user, setUser] = useState<User | null>(null);
   const [conversation, setConversation] = useState<AskConversation | null>(
@@ -146,6 +152,15 @@ export function useAskCommerce(
   const [conversationId, setConversationId] = useState<string | undefined>();
   const [restorationReady, setRestorationReady] = useState(false);
   const [draft, updateDraft] = useState<ShoppingDraft>({});
+  const [guestDraftOffer, setGuestDraftOffer] = useState<{
+    ownerId: string;
+    draft: ShoppingDraft;
+    hasPhotos: boolean;
+  } | null>(null);
+  const [draftNeedsPhotoReselection, setDraftNeedsPhotoReselection] =
+    useState(false);
+  const photoSource = useRef(hasReferencePhotos);
+  photoSource.current = hasReferencePhotos;
   const draftBase = useRef({ signature: draftSignature({}), version: 0 });
   const draftConflict = useRef(false);
   const [, refreshDraftReadiness] = useState(0);
@@ -255,6 +270,20 @@ export function useAskCommerce(
     const unsubscribe = onAuthStateChanged(auth, (u) => {
       const epoch = ++restorationEpoch.current;
       const previousUid = currentUid.current;
+      const guest =
+        previousUid === null && u
+          ? shoppingDraftSchema.safeParse(draftRef.current)
+          : null;
+      if (previousUid !== (u?.uid ?? null))
+        setGuestDraftOffer(
+          guest?.success && guest.data.items?.length
+            ? {
+                ownerId: u!.uid,
+                draft: guest.data,
+                hasPhotos: photoSource.current(),
+              }
+            : null,
+        );
       currentUid.current = u?.uid ?? null;
       contextFence.current.reset(currentUid.current, undefined);
       verifiedConversationVersion.current = null;
@@ -271,6 +300,7 @@ export function useAskCommerce(
         },
       };
       if (previousUid !== (u?.uid ?? null)) {
+        setDraftNeedsPhotoReselection(false);
         setDraft({});
         setCatalogSlugs([]);
         setError("");
@@ -831,6 +861,26 @@ export function useAskCommerce(
     }
   }
   return {
+    guestDraftOffer,
+    draftNeedsPhotoReselection,
+    adoptGuestDraft() {
+      if (
+        !guestDraftOffer ||
+        !restorationReady ||
+        order ||
+        busy ||
+        pendingOperation ||
+        guestDraftOffer.ownerId !== currentUid.current ||
+        auth?.currentUser?.uid !== guestDraftOffer.ownerId
+      )
+        return;
+      setDraft(guestDraftOffer.draft);
+      setDraftNeedsPhotoReselection(guestDraftOffer.hasPhotos);
+      setGuestDraftOffer(null);
+    },
+    dismissGuestDraft() {
+      setGuestDraftOffer(null);
+    },
     catalogSlugs,
     pendingOperation,
     newConversation,
@@ -1338,6 +1388,15 @@ function CommercePanelContext({
       );
       return;
     }
+    if (!isPurchaseMarketActive(parsed.data.market)) {
+      c.setError(
+        t(
+          purchaseUnavailableMessage,
+          "We currently support purchases from the US to Vietnam.",
+        ),
+      );
+      return;
+    }
     c.setDraft(parsed.data);
     const revision = manualRevision.current;
     const saved =
@@ -1380,6 +1439,59 @@ function CommercePanelContext({
               : c.run({ action: "saveDraft", payload: c.draft })
           }
         />
+      )}
+      {c.guestDraftOffer && c.guestDraftOffer.ownerId === c.user?.uid && (
+        <div role="status">
+          <p>
+            {t(
+              "Bản nháp trước khi đăng nhập còn ở đây. Dùng bản nháp này sẽ thay nội dung đang mở.",
+              "Your draft from before sign-in is available. Using it replaces the draft currently open.",
+            )}
+          </p>
+          <button
+            type="button"
+            disabled={
+              !c.restorationReady || !!order || c.busy || !!c.pendingOperation
+            }
+            onClick={c.adoptGuestDraft}
+          >
+            {t(
+              "Dùng bản nháp trước khi đăng nhập",
+              "Use draft from before sign-in",
+            )}
+          </button>
+          <button type="button" onClick={c.dismissGuestDraft}>
+            {t("Giữ bản nháp đang mở", "Keep current draft")}
+          </button>
+        </div>
+      )}
+      {!order && (
+        <div>
+          {validDraft.success && (
+            <button
+              disabled={
+                c.busy || manualDirty || !!c.readinessIssue?.("submitRequest")
+              }
+              type="button"
+              onClick={() =>
+                void c.run({
+                  action: "submitRequest",
+                  payload: validDraft.data,
+                })
+              }
+            >
+              {t("Kiểm tra món mua hộ", "Review request items")}
+            </button>
+          )}
+          <p>
+            <Link to="/request">
+              {t(
+                validDraft.success ? "Thêm món khác" : "Mở biểu mẫu mua hộ",
+                validDraft.success ? "Add another item" : "Open request form",
+              )}
+            </Link>
+          </p>
+        </div>
       )}
       {!order && !catalogFocused && (
         <>
@@ -1430,8 +1542,18 @@ function CommercePanelContext({
                         {t("Chọn thị trường", "Choose market")}
                       </option>
                       <option value="US">US</option>
-                      <option value="JP">JP</option>
-                      <option value="KR">KR</option>
+                      <option value="JP" disabled>
+                        {t(
+                          "Nhật Bản · Tạm ngừng",
+                          "Japan · Temporarily unavailable",
+                        )}
+                      </option>
+                      <option value="KR" disabled>
+                        {t(
+                          "Hàn Quốc · Tạm ngừng",
+                          "South Korea · Temporarily unavailable",
+                        )}
+                      </option>
                     </select>
                   </label>
                   {(c.draft.items?.length
@@ -1531,26 +1653,10 @@ function CommercePanelContext({
           {validDraft.success && (
             <p>
               {t(
-                "Kiểm tra sản phẩm trước khi gửi. Đây là yêu cầu báo giá, chưa mua hoặc thanh toán.",
-                "Review the items before sending. This requests a quote; it does not purchase or pay.",
+                "Bổ sung giá tham khảo và kiểm tra từng món trong biểu mẫu trước khi thêm vào giỏ.",
+                "Add researched prices and review each item in the request form before adding to cart.",
               )}
             </p>
-          )}
-          {validDraft.success && c.user && (
-            <button
-              disabled={
-                c.busy || manualDirty || !!c.readinessIssue?.("submitRequest")
-              }
-              type="button"
-              onClick={() =>
-                void c.run({
-                  action: "submitRequest",
-                  payload: validDraft.data,
-                })
-              }
-            >
-              {t("Kiểm tra yêu cầu", "Review request")}
-            </button>
           )}
           {validDraft.success && c.readinessIssue?.("submitRequest") && (
             <p role="status">
@@ -1566,16 +1672,7 @@ function CommercePanelContext({
         <button
           type="button"
           onClick={() =>
-            void login().catch(
-              () =>
-                currentPanel() &&
-                c.setError(
-                  t(
-                    "Chưa đăng nhập được. Thử lại.",
-                    "Sign-in failed. Try again.",
-                  ),
-                ),
-            )
+            void login().catch(() => { /* Shared sign-in recovery. */ })
           }
         >
           {t("Đăng nhập để lưu và gửi yêu cầu", "Sign in to save and send")}

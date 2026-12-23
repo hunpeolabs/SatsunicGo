@@ -1,3 +1,7 @@
+import {
+  isPurchaseMarketActive,
+  purchaseUnavailableMessage,
+} from "../../../packages/domain/service-availability";
 import { linkAnalyticsOrder } from "../../shared/analytics";
 import { LoadingState } from "../../shared/Loading";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -18,6 +22,29 @@ import { callService, db } from "../../shared/firebase";
 import type { ContentRow } from "../../shared/public-content";
 import { useCart } from "../cart/cart-store";
 import { notify } from "../../shared/feedback";
+import { purchaseMediaSrc } from "../cart/purchase-thumbnail";
+import "./catalog-purchase.css";
+
+function CheckoutImage({ product }: { product: ContentRow }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [product.mediaId]);
+  return (
+    <div className="catalogPurchaseImage">
+      {product.mediaId && !failed ? (
+        <img
+          src={purchaseMediaSrc(product.mediaId)}
+          alt={product.mediaAlt || product.title}
+          width={112}
+          height={112}
+          decoding="async"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span>{failed ? "Chưa tải được ảnh" : "Chưa có ảnh"}</span>
+      )}
+    </div>
+  );
+}
 
 type Attempt = {
   key: string;
@@ -137,6 +164,7 @@ export function ProductCheckout({
   const total = parsed.success ? parsed.data.listedPrice * quantity : 0;
   const selectionValid =
     parsed.success &&
+    isPurchaseMarketActive(parsed.data.market) &&
     Number.isInteger(quantity) &&
     quantity >= 1 &&
     quantity <= 100 &&
@@ -146,6 +174,10 @@ export function ProductCheckout({
       : variant === "");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (parsed.success && !isPurchaseMarketActive(parsed.data.market)) {
+      setError(purchaseUnavailableMessage);
+      return;
+    }
     if (
       busy ||
       !user ||
@@ -224,72 +256,90 @@ export function ProductCheckout({
     }
   }
   return (
-    <section className="page">
+    <section className="page catalogPurchase">
       <Link to="/products">← Sản phẩm</Link>
       <h1>Đặt mua sản phẩm</h1>
       {cartLine && <Link to="/cart">← Quay lại giỏ hàng</Link>}
       {loading ? (
         <LoadingState>Đang tải sản phẩm…</LoadingState>
       ) : parsed.success && displayedProduct ? (
-        <form className="form" onSubmit={(e) => void submit(e)}>
-          <h2>{displayedProduct.title}</h2>
-          <p>
-            Giá trọn gói: {parsed.data.listedPrice.toLocaleString("vi-VN")} ₫ /
-            sản phẩm. Bao gồm phí mua hộ và giao hàng.
-          </p>
-          {parsed.data.catalogOptions.length > 0 && (
+        <form
+          className="form catalogPurchaseForm"
+          onSubmit={(e) => void submit(e)}
+        >
+          <div className="catalogPurchaseItem">
+            <CheckoutImage product={displayedProduct} />
+            <div className="catalogPurchaseInfo">
+              <h2>{displayedProduct.title}</h2>
+              <p className="catalogPurchaseUnitPrice">
+                {parsed.data.listedPrice.toLocaleString("vi-VN")} ₫{" "}
+                <span>/ sản phẩm</span>
+              </p>
+              <p className="catalogPurchaseHint">
+                Giá trọn gói, gồm phí mua hộ và giao hàng.
+              </p>
+            </div>
+          </div>
+          <div className="catalogPurchaseOptions">
+            {parsed.data.catalogOptions.length > 0 && (
+              <label>
+                <span className="formLabelText">
+                  Mẫu sản phẩm{" "}
+                  <span className="requiredMark" aria-hidden="true">
+                    *
+                  </span>
+                </span>
+                <select
+                  value={variant}
+                  disabled={busy || !!pending}
+                  required
+                  onChange={(e) => setVariant(e.target.value)}
+                >
+                  <option value="">Chọn mẫu</option>
+                  {parsed.data.catalogOptions.map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               <span className="formLabelText">
-                Mẫu sản phẩm{" "}
+                Số lượng{" "}
                 <span className="requiredMark" aria-hidden="true">
                   *
                 </span>
               </span>
-              <select
-                value={variant}
-                disabled={busy || !!pending}
+              <input
+                type="number"
+                min={1}
+                max={100}
+                step={1}
                 required
-                onChange={(e) => setVariant(e.target.value)}
-              >
-                <option value="">Chọn mẫu</option>
-                {parsed.data.catalogOptions.map((v) => (
-                  <option key={v}>{v}</option>
-                ))}
-              </select>
+                value={quantity}
+                disabled={busy || !!pending}
+                onChange={(e) => setQuantity(Number(e.target.value))}
+              />
             </label>
-          )}
-          <label>
-            <span className="formLabelText">
-              Số lượng{" "}
-              <span className="requiredMark" aria-hidden="true">
-                *
-              </span>
-            </span>
-            <input
-              type="number"
-              min={1}
-              max={100}
-              step={1}
-              required
-              value={quantity}
-              disabled={busy || !!pending}
-              onChange={(e) => setQuantity(Number(e.target.value))}
-            />
-          </label>
-          <p>
-            Tổng thanh toán:{" "}
-            <strong>
-              {Number.isSafeInteger(total) &&
-              total >= 0 &&
-              total <= 1000000000000
-                ? `${total.toLocaleString("vi-VN")} ₫`
-                : "Chưa xác định"}
-            </strong>
-          </p>
-          <p>
-            Thanh toán toàn bộ một lần. Nhân viên mua hộ sau khi tiền được xác
-            nhận. Điều khoản: {parsed.data.termsVersion}.
-          </p>
+          </div>
+          <div className="catalogPurchaseSummary">
+            <p className="catalogPurchaseTotal">
+              <span>Tổng thanh toán</span>{" "}
+              <strong>
+                {Number.isSafeInteger(total) &&
+                total >= 0 &&
+                total <= 1000000000000
+                  ? `${total.toLocaleString("vi-VN")} ₫`
+                  : "Chưa xác định"}
+              </strong>
+            </p>
+            <p>
+              Thanh toán toàn bộ một lần. Nhân viên mua hộ sau khi tiền được xác
+              nhận.
+            </p>
+            <small className="catalogPurchaseTerms">
+              Điều khoản: {parsed.data.termsVersion}.
+            </small>
+          </div>
           {needsPriceReview && (
             <div className="cartNotice107" role="status">
               <span>

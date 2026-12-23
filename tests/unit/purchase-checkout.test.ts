@@ -453,3 +453,32 @@ describe("mixed full upfront checkout", () => {
     ).toBeGreaterThan(1);
   });
 });
+
+it.each(["JP", "KR"] as const)(
+  "rejects restored %s custom carts without changing drafts",
+  (market) => {
+    const before = structuredClone(context);
+    const changed = {
+      ...context,
+      items: [{ ...custom, custom: { ...custom.custom, market } }, listing],
+      drafts: {
+        [custom.custom.draftId]: {
+          ...context.drafts[custom.custom.draftId],
+          market,
+        },
+      },
+    };
+    expect(() => buildCheckout(changed)).toThrow(
+      "Hiện chỉ hỗ trợ mua hàng từ Mỹ về Việt Nam.",
+    );
+    expect(context).toEqual(before);
+  },
+);
+it.each(["JP", "KR"])("rejects restored %s listed carts", (market) => {
+  expect(() =>
+    buildCheckout({
+      ...context,
+      products: { listed: { ...context.products.listed, market } },
+    }),
+  ).toThrow("Hiện chỉ hỗ trợ mua hàng từ Mỹ về Việt Nam.");
+});

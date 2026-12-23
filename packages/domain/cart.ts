@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { weightLbSchema } from "./us-purchase";
 import { catalogSelectionSchema } from "./catalog-checkout";
 import { convertFx, money } from "./index";
 
@@ -13,9 +14,11 @@ export const cartItemSchema = catalogSelectionSchema
         itemIndex: z.number().int().min(0).max(29),
         name: z.string().min(2).max(200),
         market: z.enum(["US", "JP", "KR"]),
+        unitPriceVnd: money.positive().optional(),
         unitSourceMinor: z.number().int().positive().max(1000000000000),
         fxNumerator: z.number().int().positive().max(1e9),
         fxDenominator: z.number().int().positive().max(1e9),
+        weightLb: weightLbSchema.optional(),
         serviceBps: z.number().int().min(0).max(10000),
       })
       .strict()

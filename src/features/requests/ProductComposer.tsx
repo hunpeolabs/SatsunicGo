@@ -18,6 +18,8 @@ export function ProductComposer({
   readOnly = false,
   onReadingChange,
   limit = 6,
+  inputId,
+  imageOnly = false,
 }: {
   value: string;
   onChange: (text: string) => void;
@@ -27,6 +29,8 @@ export function ProductComposer({
   readOnly?: boolean;
   onReadingChange?: (reading: boolean) => void;
   limit?: number;
+  inputId?: string;
+  imageOnly?: boolean;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false),
@@ -58,7 +62,7 @@ export function ProductComposer({
         )
           throw Error("Chọn PNG, JPEG hoặc WebP tối đa 2 MB mỗi ảnh.");
         if (next.length >= limit)
-          throw Error("Mỗi yêu cầu nhận tối đa 6 ảnh ở bước này.");
+          throw Error(`Có thể chọn tối đa ${limit} ảnh ở mục này.`);
         const bytes = await file.arrayBuffer();
         const hash = Array.from(
           new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
@@ -75,7 +79,7 @@ export function ProductComposer({
         });
         next.push({
           id: crypto.randomUUID(),
-          name: file.name || "Ảnh sản phẩm",
+          name: file.name?.slice(0, 255) || "Ảnh sản phẩm",
           mime: file.type,
           base64,
           hash,
@@ -114,35 +118,38 @@ export function ProductComposer({
         }
       }}
     >
-      <textarea
-        aria-label="Tên, link hoặc ảnh sản phẩm"
-        aria-required={images.length === 0}
-        readOnly={readOnly}
-        placeholder="Tên, link hoặc ảnh sản phẩm…"
-        maxLength={2400}
-        value={value}
-        disabled={disabled || reading}
-        onChange={(e) => onChange(e.target.value)}
-        onPaste={(e) => {
-          const files = Array.from(e.clipboardData.items)
-            .filter((x) => x.kind === "file")
-            .map((x) => x.getAsFile())
-            .filter((x): x is File => Boolean(x));
-          if (files.length) {
-            e.preventDefault();
-            void add(files);
-            const text = e.clipboardData.getData("text/plain");
-            if (text && !readOnly) {
-              const t = e.currentTarget;
-              onChange(
-                value.slice(0, t.selectionStart) +
-                  text +
-                  value.slice(t.selectionEnd),
-              );
+      {!imageOnly && (
+        <textarea
+          id={inputId}
+          aria-label="Tên, link hoặc ảnh sản phẩm"
+          aria-required={images.length === 0}
+          readOnly={readOnly}
+          placeholder="Tên, link hoặc ảnh sản phẩm…"
+          maxLength={2400}
+          value={value}
+          disabled={disabled || reading}
+          onChange={(e) => onChange(e.target.value)}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.items)
+              .filter((x) => x.kind === "file")
+              .map((x) => x.getAsFile())
+              .filter((x): x is File => Boolean(x));
+            if (files.length) {
+              e.preventDefault();
+              void add(files);
+              const text = e.clipboardData.getData("text/plain");
+              if (text && !readOnly) {
+                const t = e.currentTarget;
+                onChange(
+                  value.slice(0, t.selectionStart) +
+                    text +
+                    value.slice(t.selectionEnd),
+                );
+              }
             }
-          }
-        }}
-      />
+          }}
+        />
+      )}
       {!!images.length && (
         <div className="composerImages">
           {images.map((image) => (

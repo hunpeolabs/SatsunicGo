@@ -1,0 +1,1000 @@
+/* Commerce dashboard and shared interaction polish. The palette follows SatsunicGo. */
+.commerceShell.workspaceShell {
+  --commerce-accent: #163cff;
+  --commerce-ink: #111c35;
+  --commerce-muted: #617089;
+  --commerce-border: #e2e7ef;
+  --commerce-surface: #fff;
+  --commerce-motion: 180ms;
+  --commerce-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  background: #f5f7fb;
+}
+.commerceSidebar {
+  padding-top: 26px;
+}
+.commerceSidebar nav a,
+.commerceTabs a,
+.commerceHeaderTools > button,
+.commerceHeaderLink,
+.commerceTools > button,
+.commerceTools > a,
+.commerceRecordLink,
+.commercePagination button,
+.commerceOrderCard,
+.commerceFilter button {
+  transition:
+    background-color var(--commerce-motion),
+    border-color var(--commerce-motion),
+    color var(--commerce-motion),
+    box-shadow var(--commerce-motion),
+    transform var(--commerce-motion) var(--commerce-ease);
+}
+.commerceSidebar nav a {
+  position: relative;
+}
+.commerceSidebar nav a.commerceNavActive {
+  background: #ebefff;
+  color: #1239d4;
+  box-shadow: inset 3px 0 #3156ef;
+}
+.commerceSidebar nav a:hover {
+  transform: translateX(2px);
+}
+.commerceShell .commercePageTitle h1 {
+  font-size: clamp(25px, 2.35vw, 34px) !important;
+  letter-spacing: -1.05px;
+  color: var(--commerce-ink);
+}
+.commerceShell .commercePageTitle p {
+  color: var(--commerce-muted);
+}
+.commerceCard {
+  border-radius: 13px;
+  box-shadow: 0 2px 9px #172e5c05;
+}
+.commerceTableScroll th {
+  background: #f8f9fc;
+}
+.commerceTableScroll tr {
+  transition: background-color 150ms;
+}
+.commerceTableScroll tr:hover td {
+  background-color: #f3f6ff;
+}
+.commerceStatus {
+  border-radius: 999px;
+  padding-inline: 10px;
+}
+.commerceDialog[open] {
+  animation: commerceDialogEnter 190ms var(--commerce-ease) both;
+}
+.commerceDialog[open]::backdrop {
+  animation: commerceBackdrop 160ms ease both;
+}
+.commerceOrderCard:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 15px #172e5c12;
+  border-color: #b9c7e9;
+}
+.commerceReport {
+  animation: commercePageEnter 0.32s var(--commerce-ease) both;
+}
+.commerceReportTitle {
+  margin-bottom: 20px;
+}
+.commerceReportTitle h1 {
+  margin-bottom: 7px !important;
+}
+.commerceReportTitle .commerceReportSubtitle {
+  margin-bottom: 4px;
+  font-size: 14px;
+  color: #24334e;
+}
+.commerceDashboardViews {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 20px;
+  border-bottom: 1px solid var(--commerce-border);
+  padding-bottom: 12px;
+}
+.commerceDashboardViews a,
+.commerceDashboardViews span {
+  font-size: 13px;
+  line-height: 1.4;
+  color: #51617b;
+  text-decoration: none;
+  padding: 9px 13px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.commerceDashboardViews a:hover {
+  color: #163cff;
+  background: #edf1ff;
+}
+.commerceDashboardViews [aria-current] {
+  color: #163cff;
+  background: #e9eeff;
+}
+.commerceVisualMetrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.commerceVisualMetric {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 128px;
+  background: #fff;
+  border: 1px solid #e2e7ef;
+  border-radius: 14px;
+  padding: 17px 18px 15px;
+  box-shadow: 0 2px 10px #0d285507;
+  text-decoration: none;
+  color: #111c35;
+  transition:
+    transform 180ms var(--commerce-ease),
+    box-shadow 180ms,
+    border-color 180ms;
+  animation: commercePageEnter 0.32s var(--commerce-ease) both;
+}
+.commerceVisualMetric:nth-child(2) {
+  animation-delay: 30ms;
+}
+.commerceVisualMetric:nth-child(3) {
+  animation-delay: 60ms;
+}
+.commerceVisualMetric:nth-child(4) {
+  animation-delay: 90ms;
+}
+.commerceVisualMetric:hover {
+  transform: translateY(-3px);
+  border-color: #bac9f2;
+  box-shadow: 0 9px 24px #1b30600c;
+}
+.commerceVisualMetric:focus-visible,
+.commerceVizLink:focus-visible,
+.commerceVizActions a:focus-visible,
+.commerceDashboardViews a:focus-visible {
+  outline: 2px solid #163cff;
+  outline-offset: 3px;
+}
+.commerceMetricHead,
+.commerceMetricFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.commerceMetricHead > span:first-child {
+  font-size: 13px;
+  font-weight: 650;
+  color: #53617b;
+  line-height: 1.4;
+}
+.commerceVisualMetric strong {
+  font-size: clamp(23px, 2.05vw, 31px);
+  line-height: 1.1;
+  font-weight: 760;
+  letter-spacing: -1px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.commerceMetricIcon,
+.commerceVizActionIcon {
+  width: 37px;
+  height: 37px;
+  flex: 0 0 37px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--tone-bg, #e9efff);
+  color: var(--tone-color, #2854de);
+}
+.commerceMetricIcon svg,
+.commerceVizActionIcon svg {
+  width: 18px;
+  height: 18px;
+}
+.tone-blue {
+  --tone-bg: #e9efff;
+  --tone-color: #2854de;
+}
+.tone-teal {
+  --tone-bg: #e1f5ef;
+  --tone-color: #087b69;
+}
+.tone-violet {
+  --tone-bg: #f0ebff;
+  --tone-color: #7257ba;
+}
+.tone-amber {
+  --tone-bg: #fff1d9;
+  --tone-color: #a7640e;
+}
+.tone-rose {
+  --tone-bg: #fdecef;
+  --tone-color: #b6384c;
+}
+.commerceMetricFoot small {
+  font-size: 11.5px;
+  color: #66748b;
+  line-height: 1.45;
+}
+.commerceMetricFoot > span {
+  font-size: 16px;
+  color: var(--tone-color);
+  transition: transform 180ms var(--commerce-ease);
+}
+.commerceVisualMetric:hover .commerceMetricFoot > span {
+  transform: translate(2px, -2px);
+}
+.commerceVizGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+  align-items: stretch;
+}
+.commerceVizStockGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.commerceVizPanel {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #e2e7ef;
+  border-radius: 15px;
+  padding: 19px 20px;
+  box-shadow: 0 3px 14px #162f5907;
+  animation: commercePageEnter 0.36s var(--commerce-ease) both;
+}
+.commerceVizPanel:nth-child(2) {
+  animation-delay: 55ms;
+}
+.commerceVizPanel:nth-child(3) {
+  animation-delay: 80ms;
+}
+.commerceVizPanel:nth-child(4) {
+  animation-delay: 110ms;
+}
+.commerceVizHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.commerceShell .commerceVizHeader h2 {
+  font-size: 16px !important;
+  margin: 0 0 4px !important;
+  font-weight: 730;
+  letter-spacing: -0.3px;
+  line-height: 1.35;
+  color: #17233d;
+}
+.commerceVizHeader p {
+  margin: 0;
+  color: #617089;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.commerceVizHeader .commerceVizLink {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.commerceVizLink {
+  color: #2148cb;
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.commerceVizLink:hover {
+  text-decoration: underline;
+}
+.commerceVizSegments {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+  padding: 3px;
+  background: #f1f4fa;
+  border: 1px solid #e7ecf3;
+  border-radius: 8px;
+}
+.commerceShell.workspaceShell
+  .commerceBody.workspaceContent
+  .commerceVizSegments
+  button {
+  white-space: nowrap;
+  min-height: 29px;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+  color: #5b6a83;
+  font-size: 11px;
+  font-weight: 650;
+  border-radius: 6px;
+  transition:
+    color 140ms,
+    background-color 140ms,
+    box-shadow 140ms;
+}
+.commerceShell.workspaceShell
+  .commerceBody.workspaceContent
+  .commerceVizSegments
+  button[aria-pressed="true"] {
+  background: #fff;
+  color: #234bd5;
+  box-shadow: 0 1px 4px #162b5918;
+}
+.commerceVizTrendSummary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 7px;
+}
+.commerceVizTrendSummary strong {
+  font-size: 28px;
+  font-weight: 750;
+  letter-spacing: -0.9px;
+  color: #17233d;
+  font-variant-numeric: tabular-nums;
+}
+.commerceVizTrendSummary span {
+  font-size: 12px;
+  color: #677891;
+}
+.commerceVizPlot {
+  width: 100%;
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+.commerceVizPlot:focus-visible {
+  outline: 2px solid #3158ee;
+}
+.commerceVizPlot svg {
+  width: 100%;
+  display: block;
+  height: auto;
+  overflow: visible;
+}
+.commerceVizGridLine {
+  stroke: #e7ecf4;
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+.commerceVizAxis {
+  fill: #697991;
+  font-size: 12px;
+  font-weight: 500;
+}
+.commerceVizPlotReveal {
+  animation: commercePageEnter 0.32s var(--commerce-ease) both;
+}
+.commerceVizPoint {
+  background: #f5f7fc;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.commerceShell.workspaceShell
+  .commerceBody.workspaceContent
+  .commerceVizPoint
+  button {
+  min-height: 28px;
+  min-width: 30px;
+  padding: 2px 7px;
+  font-size: 20px;
+  background: #fff;
+  border: 1px solid #dbe4f4;
+  color: #2445a7;
+  border-radius: 6px;
+  line-height: 1;
+}
+.commerceVizPoint output {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #64738b;
+  line-height: 1.5;
+}
+.commerceVizPoint output strong {
+  color: #1c3159;
+}
+.commerceVizDetails {
+  margin-top: 12px;
+  font-size: 12px;
+  color: #64748b;
+}
+.commerceVizDetails summary {
+  cursor: pointer;
+  color: #234bd5;
+  font-weight: 600;
+}
+.commerceVizDetails .commerceTableScroll {
+  max-height: 260px;
+  overflow: auto;
+  margin-top: 8px;
+}
+.commerceVizDonutLayout {
+  display: grid;
+  grid-template-columns: minmax(105px, 0.95fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  min-height: 190px;
+}
+.commerceVizDonut {
+  width: 100%;
+  max-width: 175px;
+  aspect-ratio: 1;
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ring);
+  margin: 0 auto;
+  animation: commerceRingEnter 0.48s var(--commerce-ease) both;
+}
+.commerceVizDonut > div {
+  position: absolute;
+  inset: 13%;
+  border-radius: 50%;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 4px;
+  padding: 10px;
+}
+.commerceVizDonut strong {
+  font-size: clamp(26px, 2vw, 34px);
+  font-weight: 760;
+  letter-spacing: -1px;
+  color: #182740;
+}
+.commerceVizDonut span,
+.commerceVizDonut small {
+  font-size: 11px;
+  font-weight: 600;
+  color: #63738b;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.commerceVizLegend {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.commerceShell.workspaceShell
+  .commerceBody.workspaceContent
+  .commerceVizLegend
+  button {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  align-items: center;
+  justify-content: initial;
+  gap: 7px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  border-radius: 7px;
+  white-space: normal;
+  text-align: left;
+  color: #51617b;
+  font-size: 12px;
+  transition: background-color 140ms;
+}
+.commerceShell.workspaceShell
+  .commerceBody.workspaceContent
+  .commerceVizLegend
+  button:hover,
+.commerceShell.workspaceShell
+  .commerceBody.workspaceContent
+  .commerceVizLegend
+  button[aria-pressed="true"] {
+  background: #eef2ff;
+}
+.commerceVizLegend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+.commerceVizLegend strong {
+  color: #25334c;
+  font-variant-numeric: tabular-nums;
+}
+.commerceVizEmptyNote {
+  font-size: 12px;
+  color: #697891;
+  line-height: 1.4;
+  margin: 10px 0 0;
+  text-align: center;
+}
+.commerceVizEmpty {
+  min-height: 150px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 9px;
+  color: #687b95;
+  font-size: 13px;
+  text-align: center;
+}
+.commerceVizEmpty svg {
+  width: 26px;
+  height: 26px;
+  color: #a2b1d0;
+}
+.commerceVizEmpty p {
+  margin: 0;
+}
+.commerceVizStockRows {
+  display: grid;
+  gap: 16px;
+}
+.commerceVizStockRow > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: #4c5b73;
+}
+.commerceVizStockRow a {
+  font-weight: 650;
+  color: #2445ac;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.commerceVizStockRow a:hover {
+  text-decoration: underline;
+}
+.commerceVizStockRow > div:first-child span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: #53647e;
+}
+.commerceVizStockTrack {
+  height: 8px;
+  background: #e7edf6;
+  border-radius: 9px;
+  margin-top: 7px;
+  overflow: hidden;
+}
+.commerceVizStockTrack i {
+  background: #159988;
+  display: block;
+  height: 100%;
+  width: var(--bar-size);
+  transform-origin: left;
+  border-radius: 9px;
+  animation: commerceBarX 0.55s var(--commerce-ease) var(--bar-delay, 0ms) both;
+}
+.commerceVizStockTrack .stock-low {
+  background: #d98b29;
+}
+.commerceVizStockRow small {
+  display: block;
+  font-size: 11px;
+  color: #6a7891;
+  margin-top: 4px;
+}
+.commerceVizActions {
+  display: grid;
+  gap: 7px;
+}
+.commerceVizActions a {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto 10px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 7px;
+  color: #344561;
+  font-size: 12px;
+  text-decoration: none;
+  border-radius: 9px;
+  border: 1px solid #edf0f5;
+  transition:
+    background-color 160ms,
+    border-color 160ms;
+}
+.commerceVizActions a:hover {
+  background: #f6f8ff;
+  border-color: #dbe4fa;
+}
+.commerceVizActions .commerceVizActionIcon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.commerceVizActions .commerceVizActionIcon svg {
+  width: 15px;
+  height: 15px;
+}
+.commerceVizActions strong {
+  font-size: 17px;
+  color: #1d304e;
+}
+.commerceVizActions a > span:last-child {
+  font-size: 18px;
+  color: #7788a2;
+}
+.commerceVizAccuracy {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  text-align: center;
+  align-content: center;
+  min-height: 175px;
+}
+.commerceVizRing {
+  width: 120px;
+  aspect-ratio: 1;
+  background: conic-gradient(#2854de var(--accuracy), #e8edf5 0);
+  border-radius: 50%;
+  display: grid;
+  align-content: center;
+  position: relative;
+  text-align: center;
+  animation: commerceRingEnter 0.45s var(--commerce-ease) both;
+  isolation: isolate;
+}
+.commerceVizRing:before {
+  content: "";
+  position: absolute;
+  inset: 10%;
+  background: white;
+  border-radius: 50%;
+  z-index: -1;
+}
+.commerceVizRing strong {
+  font-size: 25px;
+  color: #1e2d4a;
+}
+.commerceVizRing span {
+  font-size: 11px;
+  color: #65738b;
+}
+.commerceVizAccuracy p {
+  margin: 0;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.commerceVizHours {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+  min-height: 164px;
+  padding: 6px 0;
+}
+.commerceShell.workspaceShell
+  .commerceBody.workspaceContent
+  .commerceVizHours
+  button {
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  padding: 6px 3px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #5a6b85;
+  font-size: 12px;
+  transition:
+    background-color 140ms,
+    border-color 140ms;
+}
+.commerceShell.workspaceShell
+  .commerceBody.workspaceContent
+  .commerceVizHours
+  button:hover,
+.commerceShell.workspaceShell
+  .commerceBody.workspaceContent
+  .commerceVizHours
+  button[aria-pressed="true"] {
+  background: #f2f5ff;
+  border-color: #dee6fa;
+}
+.commerceVizHourTrack {
+  height: 104px;
+  width: min(32px, 100%);
+  display: flex;
+  align-items: flex-end;
+  background: #edf1f8;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.commerceVizHourTrack i {
+  width: 100%;
+  height: var(--bar-size);
+  background: #2854de;
+  border-radius: 5px;
+  transform-origin: bottom;
+  animation: commerceBarY 0.55s var(--commerce-ease) var(--bar-delay, 0ms) both;
+}
+.commerceVizHours small {
+  font-size: 11px;
+  color: #66768c;
+}
+.commerceVizHours strong {
+  font-size: 12px;
+  color: #20304d;
+}
+.commerceSalesSummary .commerceDetails dd {
+  font-weight: 700;
+  color: #17233d;
+}
+.commerceVizSkeleton {
+  background: linear-gradient(100deg, #eef1f7 35%, #fafbfe 50%, #eef1f7 65%);
+  background-size: 250% 100%;
+  border: 1px solid #e2e7ef;
+  border-radius: 14px;
+  animation: commerceSkeleton 1.35s ease-in-out infinite;
+}
+.commerceVizSkeletonMetric {
+  min-height: 128px;
+}
+.commerceVizSkeletonChart {
+  min-height: 300px;
+}
+@keyframes commercePageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes commerceDialogEnter {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes commerceBackdrop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes commerceRingEnter {
+  from {
+    opacity: 0.4;
+    transform: scale(0.93) rotate(-6deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+@keyframes commerceBarX {
+  from {
+    transform: scaleX(0.03);
+    opacity: 0.45;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+@keyframes commerceBarY {
+  from {
+    transform: scaleY(0.03);
+    opacity: 0.45;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+@keyframes commerceSkeleton {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@media (max-width: 1190px) {
+  .commerceVisualMetrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .commerceVizStockGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .commerceVizHeader {
+    flex-wrap: wrap;
+  }
+  .commerceVizHours {
+    gap: 5px;
+  }
+}
+@media (max-width: 880px) {
+  .commerceVizGrid,
+  .commerceVizStockGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .commerceVizDonutLayout {
+    min-height: 150px;
+  }
+  .commerceVizDonut {
+    max-width: 160px;
+  }
+  .commerceVizPanel {
+    padding: 16px;
+  }
+  .commerceVizHeader {
+    margin-bottom: 12px;
+  }
+}
+@media (max-width: 530px) {
+  .commerceVisualMetrics {
+    gap: 9px;
+  }
+  .commerceVisualMetric {
+    min-height: 115px;
+    padding: 12px;
+    gap: 9px;
+  }
+  .commerceMetricHead > span:first-child {
+    font-size: 12px;
+  }
+  .commerceMetricIcon {
+    width: 28px;
+    height: 28px;
+    flex-basis: 28px;
+    border-radius: 8px;
+  }
+  .commerceMetricIcon svg {
+    width: 15px;
+    height: 15px;
+  }
+  .commerceVisualMetric strong {
+    font-size: 22px;
+  }
+  .commerceMetricFoot small {
+    font-size: 11px;
+  }
+  .commerceVizGrid {
+    gap: 12px;
+  }
+  .commerceVizAxis {
+    font-size: 19px;
+  }
+  .commerceVizTrendSummary strong {
+    font-size: 24px;
+  }
+  .commerceVizDonutLayout {
+    grid-template-columns: minmax(100px, 0.9fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .commerceVizDonut strong {
+    font-size: 24px;
+  }
+  .commerceVizDonut span {
+    font-size: 10px;
+  }
+  .commerceDashboardViews {
+    gap: 4px;
+  }
+  .commerceDashboardViews a,
+  .commerceDashboardViews span {
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+  .commerceVizHours {
+    gap: 2px;
+  }
+  .commerceVizHourTrack {
+    height: 84px;
+  }
+}
+/* Existing website and buying-assistance analytics share the same visual rhythm. */
+.commerceShell .dashboard094 .aChart,
+.commerceShell .dashboard094 .aKpi {
+  border-radius: 14px;
+  box-shadow: 0 2px 10px #172e5c07;
+  animation: commercePageEnter 0.3s var(--commerce-ease) both;
+}
+.commerceShell .dashboard094 .aPlot polyline {
+  stroke-dasharray: 1;
+  animation: commerceLineDraw 0.65s var(--commerce-ease) both;
+}
+.commerceShell .dashboard094 .aStackColumn {
+  transform-origin: bottom;
+  animation: commerceBarY 0.5s var(--commerce-ease) both;
+}
+.commerceShell .dashboard094 .aDonutLayout svg {
+  transform-origin: center;
+  animation: commerceRingEnter 0.45s var(--commerce-ease) both;
+}
+@keyframes commerceLineDraw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .commerceShell.workspaceShell *,
+  .commerceShell.workspaceShell *::before,
+  .commerceShell.workspaceShell *::after,
+  .commerceDialog,
+  .commerceDialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .commerceSidebar nav a:hover,
+  .commerceVisualMetric:hover,
+  .commerceOrderCard:hover,
+  .commerceVisualMetric:hover .commerceMetricFoot > span {
+    transform: none;
+  }
+}
+
+.commerceVizDataLine {
+  stroke-dasharray: 1;
+  animation: commerceLineDraw 0.62s var(--commerce-ease) both;
+}
+.commerceVizDataArea {
+  animation: commerceBackdrop 0.5s ease both;
+}
+.commerceVizDonutPanel {
+  display: flex;
+  flex-direction: column;
+}
+.commerceVizDonutPanel .commerceVizDonutLayout {
+  flex: 1;
+}
+@media (max-width: 530px) {
+  .commerceReportTitle .commerceTools {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .commerceReportTitle .commerceTools label {
+    grid-column: 1/-1;
+    justify-content: space-between;
+  }
+  .commerceReportTitle .commerceTools > button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .commerceShell .commerceVizDataLine,
+  .commerceShell .commerceVizDataArea {
+    animation: none !important;
+  }
+}

@@ -66,6 +66,7 @@ export async function readServerContext(
     question: string;
     language: "vi" | "en";
   },
+  audience: "pilot" | "customer" = "pilot",
 ) {
   const db = getFirestore();
   return db.runTransaction(
@@ -89,9 +90,10 @@ export async function readServerContext(
       if (
         user.data()?.locked ||
         access.data()?.locked ||
-        access.data()?.active !== true ||
-        !Array.isArray(access.data()?.roles) ||
-        !access.data()!.roles.includes("OWNER")
+        (audience === "pilot" &&
+          (access.data()?.active !== true ||
+            !Array.isArray(access.data()?.roles) ||
+            !access.data()!.roles.includes("OWNER")))
       )
         throw new HttpsError(
           "permission-denied",
@@ -149,17 +151,20 @@ export async function readServerContext(
           .filter((chunk) => chunk.text === excerpt.text)
           .slice(0, 1);
       });
-      const catalog = products.docs.slice(0, 100).map((doc) => ({
-        title:
-          typeof doc.data().title === "string"
-            ? (doc.data().title.slice(0, 160) as string)
-            : "",
-        brand:
-          typeof doc.data().brand === "string"
-            ? (doc.data().brand.slice(0, 80) as string)
-            : "",
-        orderable: doc.data().orderable === true,
-      }));
+      const catalog = products.docs
+        .slice(0, 100)
+        .filter((doc) => doc.data().market === "US")
+        .map((doc) => ({
+          title:
+            typeof doc.data().title === "string"
+              ? (doc.data().title.slice(0, 160) as string)
+              : "",
+          brand:
+            typeof doc.data().brand === "string"
+              ? (doc.data().brand.slice(0, 80) as string)
+              : "",
+          orderable: doc.data().orderable === true,
+        }));
       const stamp = createHash("sha256")
         .update(
           JSON.stringify({

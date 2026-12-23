@@ -1,5 +1,13 @@
 import { z } from "zod";
 import {
+  pricePurchase,
+  weightLbSchema,
+  type OrderFees,
+  type OrderPricing,
+  type ManualPurchaseConfig,
+} from "./us-purchase";
+import { assertPurchaseMarketActive } from "./service-availability";
+import {
   convertFx,
   itemSchema,
   money,
@@ -18,6 +26,33 @@ export const researchedRequestSchema = requestSchema
   })
   .strict();
 export type ResearchedRequest = z.infer<typeof researchedRequestSchema>;
+/** Declared atomically with the request, before any image upload can begin. */
+export const expectedPurchaseImagesSchema = z
+  .array(
+    z
+      .object({
+        itemIndex: z.number().int().min(0).max(29),
+        operationId: z.string().uuid(),
+        hash: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .strict(),
+  )
+  .max(6)
+  .refine(
+    (images) =>
+      new Set(images.map((i) => i.operationId)).size === images.length,
+    "Image operations must be unique",
+  )
+  .refine(
+    (images) =>
+      new Set(images.map((i) => `${i.itemIndex}:${i.hash}`)).size ===
+      images.length,
+    "Duplicate image for item",
+  );
+export type ExpectedPurchaseImage = z.infer<
+  typeof expectedPurchaseImagesSchema
+>[number];
+
 export const checkoutRecipientSchema = z
   .object({
     recipient: z.string().trim().min(2).max(120),
@@ -72,6 +107,8 @@ export type CheckoutLine = {
   goods: number;
   service: number;
   total: number;
+  weightLb?: number;
+  shippingVnd?: number;
   termsVersion: string;
   productVersion?: number;
   productId?: string;
@@ -83,6 +120,7 @@ export type CheckoutLine = {
   mediaId?: string;
 };
 export type CheckoutSnapshot = {
+  orderPricing?: OrderPricing;
   purpose?: "balance";
   balanceReason?: "sourcing" | "final";
   sourceOrderVersion?: number;
@@ -112,16 +150,27 @@ export type CheckoutSnapshot = {
 };
 export type PurchaseCheckout = CheckoutSnapshot & {
   state: "pending" | "unknown" | "paid" | "cancelled" | "review_required";
-  provider: "demo" | "payos_unavailable";
+  provider: "demo" | "payos_unavailable" | "sepay_sandbox" | "manual";
+  manualBank?: Pick<
+    ManualPurchaseConfig,
+    "bankName" | "bankAccount" | "bankHolder"
+  >;
+  transferNote?: string;
+  transferReportedAt?: number;
+  paymentMethod?: "BANK_TRANSFER";
+  sepayInvoice?: string;
   paidAt?: number;
   paymentReference?: string;
   receiptId?: string;
+  demoPaymentLinkId?: string;
+  receivedAmount?: number;
 };
 const checkoutAcknowledgementSchema = z.object({
   id: z.string().uuid(),
   state: z.literal("pending"),
   total: money.positive(),
-  provider: z.literal("demo"),
+  provider: z.enum(["demo", "sepay_sandbox", "manual"]),
+  paymentMethod: z.literal("BANK_TRANSFER").optional(),
 });
 const sourcingAcknowledgementSchema = z.object({
   id: z.string().uuid(),
@@ -135,9 +184,16 @@ const sourcingAcknowledgementContextSchema = z.object({
 export function admitPurchaseCheckoutAcknowledgement(
   value: unknown,
   previewId: string,
+  expectedMethod?: "BANK_TRANSFER" | "NAPAS_BANK_TRANSFER" | "CARD",
 ) {
   const result = checkoutAcknowledgementSchema.parse(value);
-  if (result.id !== previewId) throw Error("INVALID_CHECKOUT_ACKNOWLEDGEMENT");
+  if (
+    (expectedMethod && result.paymentMethod !== expectedMethod) ||
+    (result.provider === "sepay_sandbox" &&
+      result.paymentMethod !== "BANK_TRANSFER") ||
+    result.id !== previewId
+  )
+    throw Error("INVALID_CHECKOUT_ACKNOWLEDGEMENT");
   return result;
 }
 /** Replay is bound to the submitted version, even after a newer order read. */
@@ -166,6 +222,7 @@ export function buildCheckout(input: {
   recipient: unknown;
   orderIds: string[];
   shipping: CheckoutSnapshot["shipping"];
+  fees?: OrderFees;
 }): { snapshot: CheckoutSnapshot; orders: Order[] } {
   const policy = checkoutPolicySchema.parse(input.policy);
   if (policy.effectiveFrom > input.now || policy.expiresAt <= input.now)
@@ -203,6 +260,7 @@ export function buildCheckout(input: {
         variant: item.variant,
         quantity: item.quantity,
         market: p.market,
+        ...(p.weightLb !== undefined ? { weightLb: p.weightLb } : {}),
         goods: order.catalogSnapshot!.total,
         service: 0,
         total: order.catalogSnapshot!.total,
@@ -223,23 +281,35 @@ export function buildCheckout(input: {
       !row ||
       row.name !== c.name ||
       row.unitSourceMinor !== c.unitSourceMinor ||
+      row.unitPriceVnd !== c.unitPriceVnd ||
       draft.market !== c.market ||
       row.variant !== item.variant
     )
       throw Error("DRAFT_CHANGED");
+    assertPurchaseMarketActive(draft.market);
     const currency =
         draft.market === "US" ? "USD" : draft.market === "JP" ? "JPY" : "KRW",
       rate = policy.rates[currency];
-    const goods = convertFx(
-      money.parse(row.unitSourceMinor * item.quantity),
-      rate.numerator,
-      rate.denominator,
-    );
+    const goods =
+      row.unitPriceVnd !== undefined
+        ? money.parse(row.unitPriceVnd * item.quantity)
+        : convertFx(
+            money.parse(row.unitSourceMinor * item.quantity),
+            rate.numerator,
+            rate.denominator,
+          );
     const service = money.parse(
       Number((BigInt(goods) * BigInt(policy.serviceBps) + 9999n) / 10000n),
     );
     const total = money.positive().parse(goods + service);
     const { unitSourceMinor, ...orderItem } = row;
+    const sourceMinor =
+      row.unitPriceVnd === undefined
+        ? unitSourceMinor
+        : Math.max(
+            1,
+            Math.floor((row.unitPriceVnd * rate.denominator) / rate.numerator),
+          );
     orders.push({
       id: orderId,
       ownerId: input.ownerId,
@@ -264,7 +334,7 @@ export function buildCheckout(input: {
         service,
         policyVersion: policy.version,
         termsVersion: policy.termsVersion,
-        unitSourceMinor,
+        unitSourceMinor: sourceMinor,
         fxNumerator: rate.numerator,
         fxDenominator: rate.denominator,
         sourceCurrency: currency,
@@ -279,17 +349,69 @@ export function buildCheckout(input: {
       variant: row.variant,
       quantity: item.quantity,
       market: draft.market,
+      ...(row.weightLb !== undefined ? { weightLb: row.weightLb } : {}),
       goods,
       service,
       total,
       termsVersion: policy.termsVersion,
       draftId: c.draftId,
       itemIndex: c.itemIndex,
-      unitSourceMinor,
+      unitSourceMinor: sourceMinor,
       fxNumerator: rate.numerator,
       fxDenominator: rate.denominator,
     };
   });
+  let orderPricing: OrderPricing | undefined;
+  if (input.fees) {
+    orderPricing = pricePurchase(
+      lines.map((line) => ({
+        goodsVnd: line.goods,
+        quantity: line.quantity,
+        weightLb: weightLbSchema.parse(line.weightLb),
+      })),
+      input.fees,
+    );
+    // Split the single order fee and rounded shipping amount across internal line orders.
+    let cumulativeGoods = 0,
+      allocatedService = 0,
+      cumulativeWeight = 0,
+      allocatedShipping = 0;
+    for (const [i, line] of lines.entries()) {
+      cumulativeGoods += line.goods;
+      cumulativeWeight += Math.round(line.weightLb! * 1000) * line.quantity;
+      const nextService = Number(
+        (BigInt(orderPricing.serviceFeeVnd) * BigInt(cumulativeGoods)) /
+          BigInt(orderPricing.goodsVnd),
+      );
+      const nextShipping = Number(
+        (BigInt(cumulativeWeight) * BigInt(orderPricing.shippingPerLbVnd) +
+          999n) /
+          1000n,
+      );
+      line.service = nextService - allocatedService;
+      line.shippingVnd = nextShipping - allocatedShipping;
+      line.total = money.parse(line.goods + line.service + line.shippingVnd);
+      allocatedService = nextService;
+      allocatedShipping = nextShipping;
+      const order = orders[i];
+      order.orderPricing = {
+        goodsVnd: line.goods,
+        weightLb: (Math.round(line.weightLb! * 1000) * line.quantity) / 1000,
+        serviceFeeVnd: line.service,
+        shippingPerLbVnd: orderPricing.shippingPerLbVnd,
+        shippingVnd: line.shippingVnd,
+        totalVnd: line.total,
+      };
+      order.finalTotal = line.total;
+      order.finalApproved = true;
+      if (order.catalogSnapshot) order.catalogSnapshot.total = line.total;
+      if (order.upfront) {
+        order.upfront.initialTotal = line.total;
+        order.upfront.service = line.service;
+        order.deposit = line.total;
+      }
+    }
+  }
   const total = money.positive().parse(lines.reduce((s, l) => s + l.total, 0));
   return {
     orders,
@@ -306,13 +428,14 @@ export function buildCheckout(input: {
       total,
       listed: lines
         .filter((l) => l.kind === "catalog")
-        .reduce((s, l) => s + l.total, 0),
+        .reduce((s, l) => s + (orderPricing ? l.goods : l.total), 0),
       goods: lines
         .filter((l) => l.kind === "custom")
         .reduce((s, l) => s + l.goods, 0),
       service: lines.reduce((s, l) => s + l.service, 0),
       recipient,
-      shipping: input.shipping,
+      shipping: orderPricing ? { state: "included" } : input.shipping,
+      ...(orderPricing ? { orderPricing } : {}),
     },
   };
 }

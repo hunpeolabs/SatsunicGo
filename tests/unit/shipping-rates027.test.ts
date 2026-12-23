@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeShippingRates,
   calculateShippingRate,
   shippingRateConfigSchema,
-  vietCargoReferenceRates as rates,
+  satsunicgoReferenceRates as rates,
   type ShippingQuoteInput,
 } from "../../packages/domain/shipping-rates";
 const quote = (
@@ -186,7 +187,7 @@ describe("RATES030 public snapshot failure boundaries", () => {
     await expect(readWith(false, {})).resolves.toMatchObject({
       origin: "reference",
       version: null,
-      config: rates,
+      config: activeShippingRates(rates),
     });
   });
   it("disabled snapshot does not fall back to reference", async () => {
@@ -197,7 +198,11 @@ describe("RATES030 public snapshot failure boundaries", () => {
   it("published snapshot retains version and safe configuration", async () => {
     await expect(
       readWith(true, { version: 4, config: rates }),
-    ).resolves.toEqual({ origin: "published", version: 4, config: rates });
+    ).resolves.toEqual({
+      origin: "published",
+      version: 4,
+      config: activeShippingRates(rates),
+    });
   });
   it("malformed configuration and unsafe version fail closed", async () => {
     await expect(

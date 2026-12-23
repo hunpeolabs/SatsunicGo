@@ -1,0 +1,83 @@
+.googleLoginDialog {
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  width: min(400px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 28px;
+  border: 1px solid #e3e7ef;
+  border-radius: 20px;
+  background: #fff;
+  color: #111c35;
+  box-shadow: 0 16px 64px #111c3529;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.googleLoginDialog::backdrop {
+  background: #111c3538;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.googleLoginDialog h2 { margin: 0 0 20px; font-size: 1.25rem; font-weight: 650; line-height: 1.4; }
+.googleLoginDialog p { margin: 12px 0; font-size: .9375rem; line-height: 1.6; }
+.googleLoginProgress {
+  position: fixed;
+  z-index: 120;
+  top: calc(var(--header-height, 68px) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(340px, calc(100% - 24px));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 12px 16px;
+  border: 1px solid #dfe5ef;
+  border-radius: 12px;
+  background: #fff;
+  color: #111c35;
+  box-shadow: 0 6px 24px #111c351a;
+}
+.googleLoginProgress [role="status"] { display: grid; gap: 7px; flex: 1; min-width: 0; font-size: .875rem; }
+.googleLoginProgress button { min-width: 44px; min-height: 44px; padding: 0; font-size: 24px; border: 0; background: transparent; color: #52617a; }
+.googleLoginDialog #google-login-description { color: #647087; font-size: .875rem; }
+.googleLoginActions { display: flex; flex-direction: column; gap: 8px; margin-top: 20px; }
+.googleLoginActions button { min-height: 44px; padding: 10px 16px; border-radius: 10px; font-size: .875rem; font-weight: 600; white-space: normal; }
+.googleLoginActions button.primary { border: 1px solid #163cff; background: #163cff; color: #fff; }
+.googleLoginActions button:focus-visible { outline: 3px solid #163cff; outline-offset: 3px; }
+.googleLoginActions button:not(.primary) {
+  border: 1px solid #dfe5ef;
+  border-radius: 8px;
+  background: #fff;
+  color: #111c35;
+}
+.googleLoginActions button.googleLoginCopy { border: 0; color: #163cff; }
+.topbar .headerSignIn {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid #163cff;
+  border-radius: 10px;
+  background: #163cff;
+  color: white;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.topbar .headerSignIn:hover:not(:disabled) { background: #1233d6; }
+.topbar .headerSignIn:focus-visible { outline: 2px solid #163cff; outline-offset: 3px; }
+@media (max-width: 420px) {
+  .topbar .headerSignIn { padding-inline: 10px; font-size: 12px; }
+  .topbar .navShell:has(.headerSignIn) .brand { font-size: 19px; }
+  .topbar .navShell:has(.headerSignIn) .brandMark { width: 22px; height: 22px; }
+  .topbar .navShell:has(.headerSignIn) .headerCart107 { min-width: 60px; padding-inline: 7px; }
+}
+@media (max-width: 360px) {
+  .topbar .navShell:has(.headerSignIn) .brandMark { display: none; }
+  .topbar:has(.headerSignIn) { padding-inline: 8px; }
+  .topbar .navShell:has(.headerSignIn) .brand { font-size: 17px; }
+  .topbar .navShell:has(.headerSignIn) .headerSignIn { padding-inline: 8px; }
+  .topbar .navShell:has(.headerSignIn) .headerCart107 { padding-inline: 4px; }
+  .topbar .navShell:has(.headerSignIn) .headerActions { gap: 4px; }
+}

@@ -19,7 +19,7 @@ async function freezeHmr(page: Page) {
 async function mount(page: Page, mode = "success") {
   await freezeHmr(page);
   const source = await (
-      await page.request.get(`${base}/src/features/crm/Dashboard.tsx`)
+      await page.request.get(`${base}/src/features/commerce-admin/Dashboard.tsx`)
     ).text(),
     entry = await (await page.request.get(`${base}/src/app/main.tsx`)).text();
   const react = source.match(/from "([^"]*\/react\.js[^"]*)"/)?.[1],
@@ -29,7 +29,7 @@ async function mount(page: Page, mode = "success") {
   if (process.env.ASK_DASHBOARD_CAPTURE_BASELINE === "1")
     writeFileSync(`${evidence}/baseline/Dashboard.transformed.js`, source);
   if (process.env.ASK_DASHBOARD_REPLAY_BASELINE === "1")
-    await page.route("**/src/features/crm/Dashboard.tsx*", (r) =>
+    await page.route("**/src/features/commerce-admin/Dashboard.tsx*", (r) =>
       r.fulfill({
         contentType: "text/javascript",
         body: readFileSync(
@@ -56,13 +56,13 @@ async function mount(page: Page, mode = "success") {
       body: `
  import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>(type)=>type;window.__vite_plugin_react_preamble_installed__=true;
  const React=(await import(${JSON.stringify(react)})).default;const {BrowserRouter}=await import(${JSON.stringify(router)});const {createRoot}=(await import(${JSON.stringify(root)})).default;
- await import('/src/styles/global.css');await import('/src/features/crm/Workspace.css');await import('/src/features/crm/crm-ux028.css');
+ await import('/src/styles/global.css');await import('/src/features/commerce-admin/integrated-workspace.css');await import('/src/features/commerce-admin/integrated-workbench.css');
  window.analyticsMode=${JSON.stringify(mode)};window.analyticsCalls=[];window.analyticsPending=[];
  window.analyticsRead=async(range)=>{window.analyticsCalls.push(range);const days=[];for(let at=range.from;at<=range.until;at+=86400000){const i=days.length;days.push({day:new Date(at).toISOString().slice(0,10),counts:{views:42+i*5,sessions:12+i*2,payments:4000000+i*50000,refunds:200000,reversals:0,orders:8,US:3,JP:4,KR:1}});}
  const result={version:1,...range,asOf:Date.now(),startedAt:range.from,enabled:true,complete:true,workingAvailable:true,finance:true,availability:{traffic:true,products:true,topics:true,stages:true,reason:"ready"},days,products:[{id:'product-1',title:'Vitamin C Nhật Bản',slug:'vitamin-c',views:120,clicks:82,paidOrders:9},{id:'product-2',title:'Đồ dùng gia đình',views:90,clicks:57,paidOrders:4}],topics:[{id:'shipping',questions:48,sessions:18},{id:'pricing',questions:32,sessions:12}],stages:{REQUESTED:14,PURCHASING:12,IN_TRANSIT:8,COMPLETED:6},sessions:126,browsers:98,accounts:34,buyers:20,convertedSessions:18,productSessions:80,convertedProductSessions:14,paidOrders:24,linkedPaidOrders:21,provisional:true,backlog:0,deadLetters:0,oldestPendingAt:0,lastWorkerAt:Date.now()};
  if(window.analyticsMode==='denied')throw Object.assign(Error(),{code:'functions/permission-denied'});if(window.analyticsMode==='offline')throw Error('offline');if(window.analyticsMode==='malformed')return {...result,convertedSessions:999};if(window.analyticsMode==='disabled')return {...result,availability:{traffic:false,products:false,topics:false,stages:false,reason:'not_collected'},enabled:false,startedAt:0,complete:false,workingAvailable:false,sessions:null,browsers:null,accounts:null,buyers:null,convertedSessions:null,productSessions:null,convertedProductSessions:null,paidOrders:null,linkedPaidOrders:null,days:[],products:[],topics:[],stages:{}};
  if(window.analyticsMode==='bounded')return {...result,availability:{traffic:true,products:false,topics:false,stages:false,reason:'read_limit'},workingAvailable:false,complete:false,sessions:null,browsers:null,accounts:null,buyers:null,convertedSessions:null,productSessions:null,convertedProductSessions:null,paidOrders:null,linkedPaidOrders:null};if(window.analyticsMode==='unknownPaid')return {...result,products:result.products.map((p,i)=>i===0?{...p,paidOrders:null}:p)};if(window.analyticsMode==='deferred')return new Promise(resolve=>window.analyticsPending.push({result,resolve}));return result;};
- const {Dashboard}=await import('/src/features/crm/Dashboard.tsx');createRoot(document.getElementById('root')).render(React.createElement(BrowserRouter,null,React.createElement('div',{className:'workspaceShell',style:{gridTemplateColumns:'1fr',minHeight:'100vh'}},React.createElement('main',{className:'workspaceMain'},React.createElement('div',{className:'workspaceContent'},React.createElement(Dashboard))))));
+ const {Dashboard}=await import('/src/features/commerce-admin/Dashboard.tsx');createRoot(document.getElementById('root')).render(React.createElement(BrowserRouter,null,React.createElement('div',{className:'workspaceShell',style:{gridTemplateColumns:'1fr',minHeight:'100vh'}},React.createElement('main',{className:'workspaceMain'},React.createElement('div',{className:'workspaceContent'},React.createElement(Dashboard))))));
  `,
     }),
   );

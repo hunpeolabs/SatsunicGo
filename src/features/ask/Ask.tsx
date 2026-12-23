@@ -1,6 +1,13 @@
 "use client";
-import "../../shared/public-tabs.css";
-import { isCrmPath } from "../../../packages/domain/staff-route";
+import { readGuestTracking } from "./guest-tracking-request";
+import { TrackingRefresh } from "./TrackingRefresh";
+import { GuestOrderTracking } from "./GuestOrderTracking";
+import { isRiskError } from "../../shared/risk-client";
+import {
+  guestTrackingQuery,
+  useGuestTracking,
+  type PublicOrderTracking,
+} from "../../../packages/domain/public-order-tracking";
 import { trackAsk } from "../../shared/analytics";
 import { chatDraftChange } from "../../../packages/domain/chat-draft";
 import {
@@ -12,6 +19,12 @@ import {
 import { CatalogChat } from "./CatalogChat";
 import { CustomerWorkspace } from "./CustomerWorkspace";
 import { ActionWindow, actionLabel } from "./ActionWindow";
+import {
+  requestAssistanceIntent,
+  requestAssistanceAnswer,
+} from "./request-assistance";
+import { stageAskRequest } from "./purchase-entry";
+import { usePurchaseEntry } from "./usePurchaseEntry";
 import { useActionPreview } from "./useActionPreview";
 import {
   contextualReply,
@@ -145,6 +158,9 @@ type Turn = {
   webDiscovery?: WebDiscoveryResult;
   webQuery?: string;
   tracking?: CustomerOrderTracking;
+  guestTracking?: PublicOrderTracking;
+  trackingRefreshFailed?: boolean;
+  guestLookup?: boolean;
   shipping?: {
     snapshot: ShippingRatesPublicSnapshot;
     direction: "VN_US" | "US_VN";
@@ -194,15 +210,25 @@ function AskIcon({ kind }: { kind: "send" | "close" | "stop" | "chat" }) {
 const PublishedAnswer = memo(function PublishedAnswer({
   answer,
   readOnly = false,
+  requiresPhotoReselection = false,
 }: {
   answer: AskAnswer;
   readOnly?: boolean;
+  requiresPhotoReselection?: boolean;
 }) {
   const vi = answer.language === "vi";
   const navigate = useNavigate();
   const [draftError, setDraftError] = useState("");
   function reviewDraft() {
     if (readOnly) return;
+    if (requiresPhotoReselection) {
+      setDraftError(
+        vi
+          ? "Mở biểu mẫu mua hộ và chọn lại ảnh trước khi thêm món vào giỏ."
+          : "Open the request form and reselect your photos before adding items to cart.",
+      );
+      return;
+    }
     const parsed = requestSchema.safeParse(answer.draft);
     if (!parsed.success) {
       setDraftError(
@@ -212,11 +238,21 @@ const PublishedAnswer = memo(function PublishedAnswer({
       );
       return;
     }
-    sessionStorage.setItem(
-      "request-draft:anonymous",
-      JSON.stringify(parsed.data),
-    );
-    navigate("/request?from=ask");
+    try {
+      navigate(
+        stageAskRequest(
+          sessionStorage,
+          auth?.currentUser?.uid ?? null,
+          parsed.data,
+        ),
+      );
+    } catch {
+      setDraftError(
+        vi
+          ? "Chưa lưu được bản nháp. Giữ trang này và thử lại."
+          : "The draft could not be saved. Keep this page open and try again.",
+      );
+    }
   }
   const action = sourceLink(answer.action, answer.language);
   return (
@@ -259,9 +295,18 @@ const PublishedAnswer = memo(function PublishedAnswer({
         </button>
       )}
       {draftError && <p role="alert">{draftError}</p>}
-      {!askCommerceEnabled && (
+      {(!askCommerceEnabled ||
+        (answer.action === "request" &&
+          !answer.draft &&
+          !answer.shoppingDraft)) && (
         <Link className={styles.nextAction} href={action.href}>
-          {vi ? "Gửi yêu cầu mua hộ" : "Request an item"}{" "}
+          {askCommerceEnabled && answer.action === "request"
+            ? vi
+              ? "Mở biểu mẫu mua hộ"
+              : "Open request form"
+            : vi
+              ? "Gửi yêu cầu mua hộ"
+              : "Request an item"}{" "}
           <span aria-hidden="true">↗</span>
         </Link>
       )}
@@ -278,7 +323,9 @@ const ConversationContent = memo(function ConversationContent({
   onRetry,
   commerce,
   onCatalogResults,
+  requiresPhotoReselection,
 }: {
+  requiresPhotoReselection: boolean;
   turns: Turn[];
   phase: "retrieving" | "selecting" | "committing";
   language: AskLanguage;
@@ -316,8 +363,17 @@ const ConversationContent = memo(function ConversationContent({
                     : "Checking the remaining information…"}
                 </p>
               )}
+              {turn.guestTracking && (
+                <GuestOrderTracking
+                  tracking={turn.guestTracking}
+                  language={
+                    turn.answer?.language ?? turn.mixed?.language ?? "vi"
+                  }
+                />
+              )}
               {turn.tracking && (
                 <OrderTracking
+                  compact
                   tracking={turn.tracking}
                   language={turn.mixed.language}
                 />
@@ -413,7 +469,11 @@ const ConversationContent = memo(function ConversationContent({
             </p>
           ) : turn.answer ? (
             <>
-              <PublishedAnswer answer={turn.answer} readOnly={!visible} />
+              <PublishedAnswer
+                answer={turn.answer}
+                readOnly={!visible}
+                requiresPhotoReselection={requiresPhotoReselection}
+              />
               {turn.shipping && (
                 <ShippingQuote
                   snapshot={turn.shipping.snapshot}
@@ -422,8 +482,15 @@ const ConversationContent = memo(function ConversationContent({
                   vi={turn.answer.language === "vi"}
                 />
               )}
+              {turn.guestTracking && (
+                <GuestOrderTracking
+                  tracking={turn.guestTracking}
+                  language={turn.answer.language}
+                />
+              )}
               {turn.tracking && (
                 <OrderTracking
+                  compact
                   tracking={turn.tracking}
                   language={turn.answer.language}
                 />
@@ -453,28 +520,42 @@ const ConversationContent = memo(function ConversationContent({
               role={turn.status === "error" ? "alert" : "status"}
             >
               <p>
-                {turn.status === "stopped"
-                  ? vi
-                    ? "Đã dừng câu trả lời."
-                    : "Response stopped."
-                  : turn.rateLimited
+                {turn.guestLookup
+                  ? turn.status === "stopped"
                     ? vi
-                      ? "Chưa thể trả lời lúc này. Hãy thử lại sau."
-                      : "We can’t answer right now. Please try again later."
+                      ? "Đã dừng tra cứu. Nhập lại mã để thử lại."
+                      : "Tracking stopped. Enter the code again to retry."
                     : vi
-                      ? "Em chưa thể trả lời lúc này. Câu hỏi của anh/chị vẫn được giữ lại."
-                      : "We couldn’t answer just now. Your question is still here."}
+                      ? "Chưa thể tra cứu lúc này. Nhập lại mã để thử lại."
+                      : "Tracking is unavailable. Enter the code again to retry."
+                  : turn.status === "stopped"
+                    ? vi
+                      ? "Đã dừng câu trả lời."
+                      : "Response stopped."
+                    : turn.rateLimited
+                      ? vi
+                        ? "Chưa thể trả lời lúc này. Hãy thử lại sau."
+                        : "We can’t answer right now. Please try again later."
+                      : vi
+                        ? "Em chưa thể trả lời lúc này. Câu hỏi của anh/chị vẫn được giữ lại."
+                        : "We couldn’t answer just now. Your question is still here."}
               </p>
-              <button
-                type="button"
-                disabled={busy || !visible}
-                onClick={() => void onRetry(turn.question, turn.analyticsTurn)}
-              >
-                {vi ? "Thử lại" : "Try again"}
-              </button>
-              <Link href="/request">
-                {vi ? "Gửi yêu cầu mua hộ" : "Request an item"} ↗
-              </Link>
+              {!turn.guestLookup && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy || !visible}
+                    onClick={() =>
+                      void onRetry(turn.question, turn.analyticsTurn)
+                    }
+                  >
+                    {vi ? "Thử lại" : "Try again"}
+                  </button>
+                  <Link href="/request">
+                    {vi ? "Gửi yêu cầu mua hộ" : "Request an item"} ↗
+                  </Link>
+                </>
+              )}
             </div>
           )}
         </section>
@@ -526,13 +607,11 @@ export function Ask({
     "retrieving",
   );
   const [language, setLanguage] = useState<AskLanguage>("vi");
-  const [historyTurn, setHistoryTurn] = useState<number | null>(null);
   const [taskView, setTaskView] = useState(false);
   const [accountTask, setAccountTask] = useState<
     "profile" | "membership" | null
   >(null);
   const [accountPending, setAccountPending] = useState(false);
-  const readingPosition = useRef(0);
   const actionsRef = useRef<ReturnType<typeof useActionPreview> | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const chatInput = useRef<HTMLInputElement>(null);
@@ -545,6 +624,7 @@ export function Ask({
   const authGeneration = useRef(0);
   const preparationSequence = useRef(0);
   const preparing = useRef<number | null>(null);
+  const selectedGuestTracking = useRef<string | null>(null);
   const selectedTracking = useRef<{ uid: string; orderId: string } | null>(
     null,
   );
@@ -558,35 +638,47 @@ export function Ask({
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const commerceEnabled =
     import.meta.env.DEV || import.meta.env.VITE_ASK_COMMERCE_ENABLED === "true";
-  const baseCommerce = useAskCommerce((saved) => {
-    actionsRef.current?.invalidate();
-    setHistoryTurn(null);
-    catalogContext.current = null;
-    setCatalogChoice(null);
-    setInput("");
-    preparing.current = null;
-    selectedTracking.current = null;
-    setLanguage(saved.turns.at(-1)?.answer.language === "en" ? "en" : "vi");
-    ++activeId.current;
-    abort.current?.abort();
-    abort.current = null;
-    locked.current = false;
-    operationMode.current = null;
-    setBusy(false);
-    setPhase("retrieving");
-    if (saved.turns.length) {
-      const restored = saved.turns.map((turn) => ({
-        id: ++activeId.current,
-        question: turn.question,
-        answer: turn.answer,
-        status: "answered" as const,
-      }));
-      setTurns(restored);
-    } else setTurns([]);
-  }, commerceEnabled);
+  const referencePhotos = useRef(false);
+  const baseCommerce = useAskCommerce(
+    (saved) => {
+      actionsRef.current?.invalidate();
+      catalogContext.current = null;
+      setCatalogChoice(null);
+      // Conversation restoration must not erase an unsubmitted composer.
+      // AuthPageBoundary clears private UI on logout or account switch.
+      preparing.current = null;
+      selectedTracking.current = null;
+      selectedGuestTracking.current = null;
+      setLanguage(saved.turns.at(-1)?.answer.language === "en" ? "en" : "vi");
+      ++activeId.current;
+      abort.current?.abort();
+      abort.current = null;
+      locked.current = false;
+      operationMode.current = null;
+      setBusy(false);
+      setPhase("retrieving");
+      if (saved.turns.length) {
+        const restored = saved.turns.map((turn) => ({
+          id: ++activeId.current,
+          question: turn.question,
+          answer: turn.answer,
+          status: "answered" as const,
+        }));
+        setTurns(restored);
+      } else setTurns([]);
+    },
+    commerceEnabled,
+    () => referencePhotos.current,
+  );
+  const purchaseEntry = usePurchaseEntry(
+    baseCommerce.setError,
+    language,
+    () => referencePhotos.current || baseCommerce.draftNeedsPhotoReselection,
+  );
   const actions = useActionPreview({
+    purchaseEntry,
     commerce: baseCommerce,
-    history: historyTurn !== null,
+    history: false,
     accountPending,
     onReview: () => {
       setAccountTask(null);
@@ -630,11 +722,11 @@ export function Ask({
       if (!live) return;
       const next = user?.uid ?? null;
       if (next === uid) return;
+      const firstLogin = uid === null && next !== null;
       uid = next;
       authGeneration.current++;
       actionsRef.current?.invalidate();
-      setHistoryTurn(null);
-      setTaskView(false);
+      setTaskView(firstLogin);
       setAccountTask(null);
       setAccountPending(false);
       activeId.current++;
@@ -643,9 +735,10 @@ export function Ask({
       operationMode.current = null;
       locked.current = false;
       selectedTracking.current = null;
+      selectedGuestTracking.current = null;
       catalogContext.current = null;
       setCatalogChoice(null);
-      setInput("");
+      if (!firstLogin) setInput("");
       preparing.current = null;
       setTurns([]);
       setBusy(false);
@@ -675,6 +768,7 @@ export function Ask({
     attachmentsBlocked: trackedOrderDiffers,
     vi: language === "vi",
   });
+  referencePhotos.current = images.hasReferencePhotos;
   const imagePicker = useRef<HTMLInputElement>(null);
   const idleImagePicker = useRef<HTMLInputElement>(null);
   const [draggingImage, setDraggingImage] = useState(false);
@@ -720,17 +814,16 @@ export function Ask({
     };
   }, [open]);
 
+  useEffect(() => {
+    // The collapsed composer is remounted when the dialog closes, so native
+    // dialog focus restoration can otherwise land on the document body.
+    if (!open && returned) idleInput.current?.focus({ preventScroll: true });
+  }, [open, returned]);
+
   const newestTurnId = turns.at(-1)?.id;
   useEffect(() => {
     const pane = conversation.current;
-    if (
-      !open ||
-      !pane ||
-      newestTurnId === undefined ||
-      historyTurn !== null ||
-      taskView
-    )
-      return;
+    if (!open || !pane || newestTurnId === undefined || taskView) return;
     // Read from the submitted question onward. Answer/status updates never
     // yank a visitor away from the passage they are reading.
     let frame = 0;
@@ -831,6 +924,12 @@ export function Ask({
     operationMode.current = null;
     locked.current = false;
     setBusy(false);
+    if (
+      turns.at(-1)?.guestLookup &&
+      !closing.current &&
+      dialog.current?.contains(document.activeElement)
+    )
+      chatInput.current?.focus({ preventScroll: true });
     setTurns((current) =>
       current.map((turn) =>
         turn.id === id && turn.status === "pending"
@@ -996,7 +1095,6 @@ export function Ask({
             : suppliedText;
       if (
         !text ||
-        historyTurn !== null ||
         !chatReady ||
         text.length > 1000 ||
         commerce.busy ||
@@ -1024,6 +1122,17 @@ export function Ask({
         authGeneration.current === requestGeneration &&
         (auth?.currentUser?.uid ?? null) === requestUid &&
         latestConversation.current === requestCid;
+      const publicQuery = guestTrackingQuery(
+        text,
+        selectedGuestTracking.current,
+      );
+      const explicitTracking = extractOrderTrackingIntent(text);
+      const guestLookup = useGuestTracking(
+        publicQuery,
+        !!requestUid,
+        explicitTracking.kind !== "none",
+        /SGT-/i.test(text),
+      );
       const history = turns
         .filter((turn) => turn.status === "answered")
         .slice(-6)
@@ -1036,7 +1145,17 @@ export function Ask({
         };
       setTurns((current) => [
         ...current.slice(-11),
-        { id, question: suppliedText, status: "pending", analyticsTurn },
+        {
+          id,
+          question: guestLookup
+            ? detectLanguage(text, language) === "vi"
+              ? "Tra cứu tiến độ"
+              : "Track progress"
+            : suppliedText,
+          status: "pending",
+          ...(guestLookup ? { guestLookup: true } : {}),
+          analyticsTurn,
+        },
       ]);
       setInput((current) => (current.trim() === suppliedText ? "" : current));
       setBusy(true);
@@ -1045,6 +1164,82 @@ export function Ask({
       setOpen(true);
       if (!session.current) session.current = crypto.randomUUID();
       try {
+        if (guestLookup) {
+          const nextLanguage = detectLanguage(text, language),
+            vi = nextLanguage === "vi";
+          let guestTracking: PublicOrderTracking | undefined;
+          let message = vi
+            ? "Nhập mã tra cứu để xem tiến độ và thời gian giao dự kiến."
+            : "Enter a tracking code to see progress and estimated delivery.";
+          const code =
+            publicQuery.kind === "tracking" && !publicQuery.ambiguous
+              ? publicQuery.code
+              : null;
+          const ambiguous =
+            (publicQuery.kind === "tracking" && publicQuery.ambiguous) ||
+            explicitTracking.kind === "ambiguous";
+          selectedGuestTracking.current = null;
+          if (ambiguous)
+            message = vi
+              ? "Nhập một mã tra cứu mỗi lần."
+              : "Enter one tracking code at a time.";
+          else if (code) {
+            try {
+              guestTracking = await readGuestTracking(
+                () => callService<unknown>("publicOrderTracking", { code }, "inline", { signal: controller.signal, riskInteractive: true }),
+                controller.signal,
+              );
+              if (!ownsRequest() || controller.signal.aborted) return false;
+              selectedGuestTracking.current = code;
+              message = vi
+                ? "Tiến độ và ETA theo các cập nhật đã ghi nhận."
+                : "Progress and ETA from recorded updates.";
+            } catch (error) {
+              if (!ownsRequest()) return false;
+              if (isRiskError(error)) throw error;
+              const errorCode =
+                error && typeof error === "object" && "code" in error
+                  ? error.code
+                  : undefined;
+              message = requestSignal.aborted
+                ? vi
+                  ? "Tra cứu mất nhiều thời gian. Thử lại nhé."
+                  : "Tracking took too long. Please try again."
+                : errorCode === "functions/resource-exhausted"
+                  ? vi
+                    ? "Bạn đang tra cứu quá nhanh. Thử lại sau một phút."
+                    : "Too many lookups. Try again in a minute."
+                  : errorCode === "functions/not-found"
+                    ? vi
+                      ? "Chưa tra cứu được đơn này. Kiểm tra mã hoặc đăng nhập để xem đơn của bạn."
+                      : "This order could not be looked up. Check the code or sign in to view your orders."
+                    : vi
+                      ? "Tra cứu đang tạm gián đoạn. Kiểm tra kết nối và thử lại."
+                      : "Tracking is temporarily unavailable. Check your connection and try again.";
+            }
+          } else if (explicitTracking.kind !== "none")
+            message = vi
+              ? "Cần mã tra cứu bắt đầu bằng SGT-. Chủ đơn có thể lấy mã trong Account, hoặc đăng nhập để xem đơn của bạn."
+              : "Use the tracking code starting with SGT-. The owner can get it in Account, or sign in to view your orders.";
+          if (!ownsRequest()) return false;
+          const answer: AskAnswer = {
+            language: nextLanguage,
+            title: vi ? "Tra cứu tiến độ" : "Track progress",
+            paragraphs: [message],
+            bullets: [],
+            sourceIds: [],
+            action: "home",
+          };
+          setLanguage(nextLanguage);
+          setTurns((current) =>
+            current.map((turn) =>
+              turn.id === id
+                ? { ...turn, answer, guestTracking, status: "answered" }
+                : turn,
+            ),
+          );
+          return true;
+        }
         const references = [...turns]
           .reverse()
           .find((turn) => turn.webDiscovery)?.webDiscovery;
@@ -1098,8 +1293,8 @@ export function Ask({
             if (saved) {
               draft = selected.draft;
               message = isVi
-                ? "Đã điền bản nháp trong tác vụ hiện tại. Anh/chị kiểm tra lại trước khi gửi để nhân viên báo giá."
-                : "The draft is filled in the current task. Review it before submitting for a staff quotation.";
+                ? "Đã điền bản nháp. Anh/chị mở biểu mẫu mua hộ để bổ sung giá tham khảo, kiểm tra từng món rồi thêm vào giỏ."
+                : "The draft is filled in. Open the request form to add researched prices, review each item and add it to cart.";
             } else
               message = isVi
                 ? "Chưa xác nhận được bản nháp. Kiểm tra thao tác đang chờ trước khi làm tiếp."
@@ -1134,6 +1329,7 @@ export function Ask({
             : null;
         const catalogAction =
           commerceEnabled &&
+          !requestAssistanceIntent(text) &&
           !images.length &&
           !commerce.order &&
           !trackedOrderDiffers
@@ -1158,57 +1354,54 @@ export function Ask({
               ? "Chọn sản phẩm trong danh sách mới nhất, rồi cho biết mẫu và số lượng từ 1 đến 100. Giá và thị trường theo sản phẩm đang chọn."
               : "Select a product from the latest list, then specify its variant and a quantity from 1 to 100. Price and source market follow the selected product.";
           let actionConfirmed = false;
-          if (catalogAction?.kind === "updated") {
+          if (customConflict) {
+            setTaskView(true);
+            title = isVi ? "Thêm món cần mua hộ" : "Add a request item";
+            description = isVi
+              ? "Lựa chọn sản phẩm vẫn ở đây. Dùng mục thêm món mua hộ để nhập sản phẩm khác và giá tham khảo, rồi gộp vào giỏ."
+              : "Your product selection is retained. Use Add a request item to enter another product and its researched price, then combine it in your cart.";
+          } else if (catalogAction?.kind === "updated") {
             setCatalogChoice(catalogAction.choice);
             setTaskView(true);
             title = isVi
               ? "Đã điền sản phẩm đang chọn"
               : "Selected product updated";
             description = isVi
-              ? "Em đã điền lựa chọn vào tác vụ hiện tại. Anh/chị kiểm tra mẫu, số lượng và tổng tiền trước khi xác nhận tạo đơn."
-              : "The selection is filled in the current task. Review the variant, quantity and total before confirming the order.";
+              ? "Em đã điền lựa chọn vào tác vụ hiện tại. Anh/chị kiểm tra mẫu, số lượng và tổng tiền trước khi thêm vào giỏ."
+              : "The selection is filled in the current task. Review the variant, quantity and total before adding to the cart.";
           } else if (catalogAction?.kind === "confirm") {
-            if (!commerce.user) {
-              title = isVi
-                ? "Đăng nhập để tạo đơn"
-                : "Sign in to create an order";
-              description = isVi
-                ? "Đăng nhập, tìm và chọn lại sản phẩm để tạo đơn trong tài khoản của anh/chị."
-                : "Sign in, then search and select the product again to create an order in your account.";
-            } else {
-              operationMode.current = "commit";
-              setPhase("committing");
-              const outcome = await actions.request(
-                {
-                  action: "catalogCheckout",
-                  payload: catalogAction.selection,
-                },
-                true,
-              );
-              if (!ownsRequest() || controller.signal.aborted) return;
-              if (outcome === "blocked") throw Error("ACTION_NOT_CONFIRMED");
-              if (outcome === "confirmed") {
-                actionConfirmed = true;
-                setCatalogChoice(null);
-                catalogContext.current = null;
-              }
-              title =
-                outcome === "confirmed"
-                  ? isVi
-                    ? "Đã tạo đơn"
-                    : "Order created"
-                  : isVi
-                    ? "Kiểm tra lựa chọn"
-                    : "Review your selection";
-              description =
-                outcome === "confirmed"
-                  ? isVi
-                    ? "Đơn đã được tạo. Xem trạng thái và bước thanh toán trong tác vụ hiện tại."
-                    : "The order was created. Check its status and payment step in the current task."
-                  : isVi
-                    ? "Kiểm tra sản phẩm, mẫu và số lượng trong tác vụ hiện tại, rồi xác nhận tạo đơn. Chưa tạo đơn hoặc thanh toán."
-                    : "Review the product, variant and quantity in the current task, then confirm the order. No order or payment yet.";
+            operationMode.current = "commit";
+            setPhase("committing");
+            const outcome = await actions.request(
+              {
+                action: "catalogCheckout",
+                payload: catalogAction.selection,
+              },
+              true,
+            );
+            if (!ownsRequest() || controller.signal.aborted) return;
+            if (outcome === "blocked") throw Error("ACTION_NOT_CONFIRMED");
+            if (outcome === "confirmed") {
+              actionConfirmed = true;
+              setCatalogChoice(null);
+              catalogContext.current = null;
             }
+            title =
+              outcome === "confirmed"
+                ? isVi
+                  ? "Đã thêm vào giỏ"
+                  : "Added to cart"
+                : isVi
+                  ? "Kiểm tra lựa chọn"
+                  : "Review your selection";
+            description =
+              outcome === "confirmed"
+                ? isVi
+                  ? "Sản phẩm đã vào giỏ. Anh/chị có thể thêm món mua hộ rồi kiểm tra thanh toán."
+                  : "The product is in your cart. Add another request item or review checkout."
+                : isVi
+                  ? "Kiểm tra sản phẩm, mẫu và số lượng trong tác vụ hiện tại, rồi xác nhận tạo đơn. Chưa tạo đơn hoặc thanh toán."
+                  : "Review the product, variant and quantity in the current task, then confirm the order. No order or payment yet.";
           }
           const answer: AskAnswer = {
             language: nextLanguage,
@@ -1239,6 +1432,23 @@ export function Ask({
             !customerChatAction(text, commerce.order, commerce.draft))
         )
           trackAsk(text, analyticsTurn);
+        // A request for help starts a form review, never a consequential action.
+        // Commas in a product description do not turn it into a multi-read command.
+        if (!images.length && requestAssistanceIntent(text)) {
+          const nextLanguage = detectLanguage(text, language);
+          const answer = requestAssistanceAnswer(nextLanguage);
+          setLanguage(nextLanguage);
+          setTurns((current) =>
+            ownsRequest() && !requestSignal.aborted
+              ? current.map((turn) =>
+                  turn.id === id
+                    ? { ...turn, answer, status: "answered" }
+                    : turn,
+                )
+              : current,
+          );
+          return true;
+        }
         // Only explicit multi-clause, image-free reads enter this local panel path.
         // Existing standalone commerce actions retain their serial authority below.
         const mixedSyntax = mixedReadCandidate(text);
@@ -1348,6 +1558,7 @@ export function Ask({
             };
             if (!ownsRequest() || requestSignal.aborted) return false;
             selectedTracking.current = null;
+            selectedGuestTracking.current = null;
             setLanguage(nextLanguage);
             setTurns((current) =>
               ownsRequest() && !requestSignal.aborted
@@ -1474,6 +1685,7 @@ export function Ask({
             : "Enter one order ID to view its progress.";
           if (trackingIntent.kind !== "ambiguous" && trackingId) {
             selectedTracking.current = null;
+            selectedGuestTracking.current = null;
             if (!uid)
               description = vi
                 ? "Đăng nhập tài khoản đã đặt đơn để xem tiến độ trong chat."
@@ -1570,7 +1782,7 @@ export function Ask({
           ? customerChatAction(text, commerce.order, commerce.draft)
           : null;
         if (action) {
-          if (!commerce.user) {
+          if (!commerce.user && action !== "submitRequest") {
             const nextLanguage = detectLanguage(text, language);
             const answer: AskAnswer = {
               language: nextLanguage,
@@ -1823,8 +2035,8 @@ export function Ask({
           const market = discoveryMarket(text);
           let webDiscovery: WebDiscoveryResult | undefined;
           let message = isVi
-            ? "Anh/chị muốn tìm sản phẩm ở Mỹ, Nhật hay Hàn Quốc? Cho em biết thị trường và tên sản phẩm để tìm nguồn phù hợp nhé."
-            : "Would you like to search in the US, Japan or South Korea? Please give the market and product name.";
+            ? "Hiện chỉ hỗ trợ mua hàng từ Mỹ về Việt Nam. Anh/chị muốn tìm sản phẩm nào ở Mỹ?"
+            : "We currently support purchases from the US to Vietnam. Which product would you like to find in the US?";
           if (market) {
             if (
               !commerce.user ||
@@ -1845,7 +2057,7 @@ export function Ask({
                   expectedVersion: commerce.conversation.version,
                 });
                 const response = webDiscoveryResultSchema.parse(
-                  await callService("askWebDiscovery", input),
+                  await callService("askWebDiscovery", input, "inline", { signal: controller.signal }),
                 );
                 if (!ownsRequest() || controller.signal.aborted) return false;
                 if (
@@ -1874,8 +2086,9 @@ export function Ask({
                 message = isVi
                   ? "Em đã tìm nguồn tham khảo bên dưới. Chọn nguồn và mẫu anh/chị muốn mua để điền bản nháp; nhân viên sẽ kiểm tra và báo giá."
                   : "Web references are below. Choose a source and variant to fill a draft; staff will check it and provide a quotation.";
-              } catch {
+              } catch (error) {
                 if (!ownsRequest() || controller.signal.aborted) return false;
+                if (isRiskError(error)) throw error;
                 message = isVi
                   ? "Chưa xác nhận được kết quả tìm web. Anh/chị có thể gửi link sản phẩm để soạn yêu cầu mua hộ; giá cần nhân viên kiểm tra."
                   : "Web results are not confirmed. You can provide a product link to prepare a purchase request; staff must verify the price.";
@@ -1925,9 +2138,9 @@ export function Ask({
             sessionId: session.current,
             language: detectLanguage(text, language),
           },
-          requestSignal,
+          controller.signal,
           (event) => {
-            if (!ownsRequest() || requestSignal.aborted) return;
+            if (!ownsRequest() || controller.signal.aborted) return;
             if (event.type === "status") setPhase(event.phase);
           },
         );
@@ -1944,9 +2157,14 @@ export function Ask({
         return true;
       } catch (error) {
         if (ownsRequest()) {
+          if (isRiskError(error))
+            setInput(current => current ? current : suppliedText);
+          const cancelled = (error as { code?: string } | null)?.code === "risk/cancelled";
           setTurns((current) =>
             !ownsRequest()
               ? current
+              : cancelled
+                ? current.filter(turn => turn.id !== id)
               : current.map((turn) =>
                   turn.id === id
                     ? {
@@ -1966,7 +2184,15 @@ export function Ask({
           setPhase("retrieving");
           abort.current = null;
           setBusy(false);
-          chatInput.current?.focus({ preventScroll: true });
+          // Guest results are announced by the log. Keep the visitor's focus
+          // when they have moved to another control while waiting.
+          if (
+            !guestLookup ||
+            document.activeElement === composerInput ||
+            document.activeElement === chatInput.current ||
+            document.activeElement === document.body
+          )
+            chatInput.current?.focus({ preventScroll: true });
         }
       }
     },
@@ -1982,7 +2208,6 @@ export function Ask({
       trackedOrderDiffers,
       commerceEnabled,
       actions,
-      historyTurn,
     ],
   );
 
@@ -2050,7 +2275,18 @@ export function Ask({
       preparing.current !== null
     )
       return;
-    if (historyTurn !== null) return;
+    // Public lookups must precede image preparation, action context and transcript writes.
+    if (
+      useGuestTracking(
+        guestTrackingQuery(question, selectedGuestTracking.current),
+        !!auth?.currentUser,
+        extractOrderTrackingIntent(question).kind !== "none",
+        /SGT-/i.test(question),
+      )
+    ) {
+      await ask(question, [], analyticsRetry);
+      return;
+    }
     const reply = !images.photos.length ? contextualReply(question) : null;
     if (reply) {
       setInput("");
@@ -2269,7 +2505,7 @@ export function Ask({
           placeholder={vi ? "Hỏi bất cứ điều gì…" : "Ask anything..."}
           value={input}
           maxLength={1000}
-          disabled={!hydrated || !chatReady || historyTurn !== null}
+          disabled={!hydrated || !chatReady}
           onChange={(event) => setInput(event.target.value)}
           onFocus={() => setFocused(true)}
           onKeyDown={(event) => {
@@ -2289,7 +2525,6 @@ export function Ask({
             !!commerce.pendingOperation ||
             !hydrated ||
             !chatReady ||
-            historyTurn !== null ||
             (!busy &&
               ((!input.trim() && !images.photos.length) || images.working))
           }
@@ -2421,6 +2656,7 @@ export function Ask({
       )}
       <dialog
         ref={dialog}
+        data-risk-context="ask"
         data-closing={exiting || undefined}
         className={styles.dialog}
         aria-labelledby="ask-title"
@@ -2453,138 +2689,85 @@ export function Ask({
           </span>
           <span>{vi ? "Hỏi SatsunicGo" : "Ask SatsunicGo"}</span>
         </header>
-        <nav
-          className={styles.waypoints}
-          aria-label={vi ? "Các điểm hội thoại" : "Conversation waypoints"}
-        >
-          {turns.map((turn, index) => (
-            <button
-              key={turn.id}
-              type="button"
-              title={turn.question}
-              aria-current={historyTurn === turn.id ? "step" : undefined}
-              onClick={() => {
-                if (historyTurn === null)
-                  readingPosition.current =
-                    conversation.current?.scrollTop ?? 0;
-                actions.invalidate();
-                setHistoryTurn(turn.id);
-                setTaskView(false);
-                requestAnimationFrame(() => {
-                  const pane = conversation.current,
-                    item = pane?.querySelector<HTMLElement>(
-                      `[data-ask-turn="${turn.id}"]`,
-                    );
-                  if (pane && item) {
-                    pane.scrollTop +=
-                      item.getBoundingClientRect().top -
-                      pane.getBoundingClientRect().top;
-                    item.focus({ preventScroll: true });
-                  }
-                });
-              }}
-            >
-              <span>{index + 1}</span>
-              {turn.question}
-            </button>
-          ))}
-        </nav>
-        <div className={styles.workControls}>
-          {historyTurn !== null ? (
-            <button
-              type="button"
-              onClick={() => {
-                setHistoryTurn(null);
-                actions.invalidate();
-                setTaskView(false);
-                requestAnimationFrame(() => {
-                  conversation.current?.scrollTo({
-                    top: readingPosition.current,
-                    behavior: "instant",
-                  });
-                  chatInput.current?.focus({ preventScroll: true });
-                });
-              }}
-            >
-              {vi ? "Về hội thoại hiện tại" : "Return to current conversation"}
-            </button>
-          ) : (
-            <div
-              className={isCrmPath(route.pathname) ? undefined : "publicTabs"}
-              style={
-                isCrmPath(route.pathname) ? { display: "contents" } : undefined
-              }
-            >
-              <button
-                type="button"
-                aria-pressed={!taskView}
-                onClick={() => {
-                  actions.hideReview();
-                  setTaskView(false);
-                  chatInput.current?.focus({ preventScroll: true });
-                }}
-              >
-                {vi ? "Hội thoại" : "Conversation"}
-              </button>
-              <button
-                type="button"
-                aria-pressed={taskView}
-                onClick={() => setTaskView(true)}
-              >
-                {vi ? "Tác vụ hiện tại" : "Current task"}
-              </button>
-            </div>
-          )}
-          <div
-            className={styles.languageControls}
-            aria-label={vi ? "Ngôn ngữ" : "Language"}
-          >
-            <button
-              type="button"
-              aria-pressed={language === "vi"}
-              onClick={() => {
-                actions.invalidate();
-                setLanguage("vi");
-              }}
-            >
-              VI
-            </button>
-            <button
-              type="button"
-              aria-pressed={language === "en"}
-              onClick={() => {
-                actions.invalidate();
-                setLanguage("en");
-              }}
-            >
-              EN
-            </button>
-          </div>
-        </div>
         <div className={styles.workArea} data-task={taskView}>
           <div
             className={styles.conversation}
             ref={conversation}
             role="log"
+            tabIndex={0}
             aria-label={
               vi ? "Hội thoại với SatsunicGo" : "Conversation with SatsunicGo"
             }
           >
             <ConversationContent
+              requiresPhotoReselection={
+                images.hasReferencePhotos ||
+                baseCommerce.draftNeedsPhotoReselection
+              }
               turns={turns}
               phase={phase}
               language={language}
               busy={busy}
-              visible={
-                open && !exiting && historyTurn === null && !accountPending
-              }
+              visible={open && !exiting && !accountPending}
               onRetry={sendMessage}
               commerce={commerce}
               onCatalogResults={rememberCatalog}
             />
-            {historyTurn === null &&
-              (import.meta.env.DEV ||
-                import.meta.env.VITE_ASK_FEEDBACK_ENABLED === "true") &&
+            {turns.at(-1)?.trackingRefreshFailed && (
+              <p role="status">
+                {vi
+                  ? "Không thể tiếp tục tra cứu. Nhập lại mã hoặc kiểm tra tài khoản."
+                  : "Tracking is unavailable. Re-enter the code or check your account."}
+              </p>
+            )}
+            {open &&
+              !exiting &&
+              !busy &&
+              !accountPending &&
+              turns.at(-1)?.status === "answered" &&
+              (turns.at(-1)?.tracking || turns.at(-1)?.guestTracking) && (
+                <TrackingRefresh
+                  key={`${turns.at(-1)!.id}:${authGeneration.current}`}
+                  uid={auth?.currentUser?.uid ?? null}
+                  order={turns.at(-1)?.tracking}
+                  code={
+                    turns.at(-1)?.guestTracking
+                      ? (selectedGuestTracking.current ?? undefined)
+                      : undefined
+                  }
+                  language={language}
+                  update={(value) => {
+                    const id = turns.at(-1)!.id;
+                    setTurns((current) =>
+                      current.map((turn) =>
+                        turn.id === id
+                          ? "publicStatus" in value
+                            ? { ...turn, guestTracking: value }
+                            : { ...turn, tracking: value }
+                          : turn,
+                      ),
+                    );
+                  }}
+                  clear={() => {
+                    const id = turns.at(-1)!.id;
+                    selectedGuestTracking.current = null;
+                    setTurns((current) =>
+                      current.map((turn) =>
+                        turn.id === id
+                          ? {
+                              ...turn,
+                              tracking: undefined,
+                              guestTracking: undefined,
+                              trackingRefreshFailed: true,
+                            }
+                          : turn,
+                      ),
+                    );
+                  }}
+                />
+              )}
+            {(import.meta.env.DEV ||
+              import.meta.env.VITE_ASK_FEEDBACK_ENABLED === "true") &&
               turns.at(-1)?.status === "answered" &&
               turns.at(-1)?.question ===
                 commerce.conversation?.turns.at(-1)?.question &&
@@ -2622,10 +2805,10 @@ export function Ask({
                 commerce.busy ||
                 (accountPending && accountTask === null)
               }
-              readOnly={historyTurn !== null}
+              readOnly={false}
               pending={!!commerce.pendingOperation}
               onResume={() => {
-                if (historyTurn === null) void commerce.resume();
+                void commerce.resume();
               }}
               onBack={() => {
                 actions.hideReview();
@@ -2661,7 +2844,7 @@ export function Ask({
                   commerce.busy ||
                   !!actions.preview
                 }
-                readOnly={historyTurn !== null}
+                readOnly={false}
                 onPendingChange={setAccountPending}
                 onTaskChange={(task) => {
                   if (
@@ -2679,11 +2862,7 @@ export function Ask({
                 hidden={accountTask !== null}
                 onChangeCapture={() => actions.invalidate()}
                 onClickCapture={(event) => {
-                  if (
-                    historyTurn !== null ||
-                    !!commerce.pendingOperation ||
-                    accountPending
-                  ) {
+                  if (!!commerce.pendingOperation || accountPending) {
                     const anchor = (event.target as Element).closest("a");
                     if (anchor) {
                       event.preventDefault();
@@ -2708,7 +2887,6 @@ export function Ask({
                       vi={vi}
                       onChange={(choice) => {
                         if (
-                          historyTurn === null &&
                           !locked.current &&
                           !commerce.busy &&
                           !commerce.pendingOperation &&
@@ -2753,7 +2931,7 @@ export function Ask({
 
 function viActionTitle(action: string, language: string) {
   const labels: Record<string, [string, string]> = {
-    submitRequest: ["Đã gửi yêu cầu", "Request sent"],
+    submitRequest: ["Kiểm tra món mua hộ", "Review request items"],
     acceptQuote: ["Đã duyệt báo giá", "Quote accepted"],
     approveFinal: ["Đã xác nhận tổng tiền cuối", "Final total approved"],
     confirmReceipt: ["Đã xác nhận nhận đủ hàng", "Receipt confirmed"],

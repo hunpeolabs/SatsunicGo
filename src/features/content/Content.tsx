@@ -1,3 +1,11 @@
+import { isPurchaseMarketActive } from "../../../packages/domain/service-availability";
+import { useMemo } from "react";
+import { usePublicHead } from "../../shared/public-head";
+import {
+  publicMetadata,
+  publicPageCursors,
+} from "../../../packages/domain/public-seo";
+import { catalogProductSchema } from "../../../packages/domain/catalog-checkout";
 import { LoadingState } from "../../shared/Loading";
 import { ProductsCatalog } from "./ProductsCatalog";
 const BlogComments = lazy(() =>
@@ -10,7 +18,7 @@ const RichArticle = lazy(() =>
 );
 import { ProductDetails } from "./ProductDetail";
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useLocation } from "react-router-dom";
 import {
   collection,
   query,
@@ -146,7 +154,13 @@ export function Catalog({ kind }: { kind: "products" | "posts" }) {
   );
 }
 function ExistingCatalog({ kind }: { kind: "products" | "posts" }) {
-  const { rows, error, loading, stale, retry } = usePublicContent(kind);
+  const location = useLocation();
+  const cursors = publicPageCursors(location.pathname + location.search);
+  const { rows, error, loading, stale, retry } = usePublicContent(
+    kind,
+    cursors.get("after") ?? undefined,
+    cursors.get("studioAfter") ?? undefined,
+  );
   if (betaRelease && kind === "posts")
     return (
       <section className="page postsPage" aria-label="Bài viết">
@@ -280,10 +294,12 @@ function ExistingCatalog({ kind }: { kind: "products" | "posts" }) {
 export function ContentDetail({ kind }: { kind: "products" | "posts" }) {
   const { slug } = useParams(),
     [row, setRow] = useState<ContentRow | null>(null),
+    [rowPath, setRowPath] = useState(""),
     [loaded, setLoaded] = useState(false),
     [error, setError] = useState("");
   useEffect(() => {
     setRow(null);
+    setRowPath("");
     setLoaded(false);
     setError("");
     if (
@@ -321,6 +337,7 @@ export function ContentDetail({ kind }: { kind: "products" | "posts" }) {
           ready |= 1 << index;
           if (ready === (1 << sources.length) - 1) {
             setRow(studio ?? legacy);
+            setRowPath(`/${kind}/${slug}`);
             setLoaded(true);
           }
         },
@@ -338,13 +355,35 @@ export function ContentDetail({ kind }: { kind: "products" | "posts" }) {
       stops.forEach((stop) => stop());
     };
   }, [kind, slug]);
-  useEffect(() => {
-    const old = document.title;
-    if (row) document.title = `${row.title} · SatsunicGo`;
-    return () => {
-      document.title = old;
-    };
-  }, [row]);
+  const metadata = useMemo(
+    () =>
+      publicMetadata(
+        `/${kind}/${slug ?? ""}`,
+        row &&
+          rowPath === `/${kind}/${slug}` &&
+          row.slug === slug &&
+          row.status === "published"
+          ? {
+              title: row.title,
+              body: row.body,
+              seoTitle: row.seoTitle,
+              seoDescription: row.seoDescription,
+              mediaId: row.mediaId,
+              listedPrice:
+                kind === "products" &&
+                isPurchaseMarketActive(row.market) &&
+                catalogProductSchema.safeParse(row).success
+                  ? row.listedPrice
+                  : undefined,
+            }
+          : undefined,
+      ),
+    [kind, slug, row, rowPath],
+  );
+  usePublicHead(
+    `/${kind}/${slug ?? ""}`,
+    loaded && (!row || rowPath === `/${kind}/${slug}`) ? metadata : null,
+  );
   return (
     <section className={kind === "products" ? "page productDetail" : "page"}>
       <Link to={`/${kind}`}>Quay lại danh sách</Link>

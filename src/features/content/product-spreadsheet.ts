@@ -39,6 +39,9 @@ export const columns = [
   "priceCheckedAt",
   "status",
   "publishAt",
+  "weightLb",
+  "ingredients",
+  "galleryMediaIds",
 ] as const;
 export type Column = (typeof columns)[number];
 export const columnLabels = Object.fromEntries(
@@ -59,9 +62,9 @@ export const columnLabels = Object.fromEntries(
       "Link tham khảo",
       "Quy cách",
       "Giá tham khảo (VND)",
-      "Giá trọn gói (VND)",
+      "Giá sản phẩm (VND)",
       "Cho đặt mua (true/false)",
-      "Thị trường (US/JP/KR)",
+      "Thị trường (US)",
       "Phiên bản điều khoản",
       "Lựa chọn đặt mua",
       "Các bước sử dụng",
@@ -76,6 +79,9 @@ export const columnLabels = Object.fromEntries(
       "Ngày kiểm tra giá (timestamp ms)",
       "Trạng thái xuất bản",
       "Giờ xuất bản (timestamp ms)",
+      "Cân nặng mỗi sản phẩm (lb)",
+      "Thành phần",
+      "Mã ảnh bổ sung",
     ][i],
   ]),
 ) as Record<Column, string>;
@@ -120,7 +126,7 @@ export const spreadsheetContent = z
     if (v.orderable && (!v.listedPrice || !v.termsVersion || !v.market))
       c.addIssue({
         code: "custom",
-        message: "Đặt mua cần giá trọn gói, quốc gia và phiên bản điều khoản.",
+        message: "Đặt mua cần giá VND, thị trường và phiên bản điều khoản.",
       });
     if (v.orderable) {
       const check = catalogProductSchema.safeParse({
@@ -402,13 +408,19 @@ export function previewRows(
               `${columnLabels[field as Column]} cần số nguyên, không dùng dấu phân cách.`,
             );
           content[field] = Number(value);
+        } else if (field === "weightLb") {
+          if (!/^\d+(?:\.\d{1,3})?$/.test(value))
+            throw Error("Cân nặng cần là số lb, tối đa 3 số thập phân.");
+          content[field] = Number(value);
         } else if (["orderable", "featured"].includes(field)) {
           if (!["true", "false"].includes(value))
             throw Error(
               `${columnLabels[field as Column]} cần true hoặc false.`,
             );
           content[field] = value === "true";
-        } else if (["usageSteps", "catalogOptions"].includes(field))
+        } else if (
+          ["usageSteps", "catalogOptions", "galleryMediaIds"].includes(field)
+        )
           content[field] = value
             .split("\n")
             .map((v) => v.trim())
@@ -416,6 +428,14 @@ export function previewRows(
         else content[field] = value;
       }
       Object.assign(content, spreadsheetContent.parse(content));
+      if (
+        content.orderable &&
+        (!existing?.orderable ||
+          existing.listedPrice !== content.listedPrice ||
+          existing.market !== content.market) &&
+        (content.market !== "US" || !content.weightLb)
+      )
+        throw Error("Đặt mua cần thị trường Mỹ và cân nặng mỗi sản phẩm (lb).");
     } catch (e) {
       error =
         e instanceof z.ZodError

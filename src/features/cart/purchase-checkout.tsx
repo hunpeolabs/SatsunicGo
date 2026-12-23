@@ -1,3 +1,9 @@
+import { isKnownRiskRejection } from "../../shared/risk-client";
+import {
+  CheckoutNotificationChoices,
+  NotificationSaveStatus,
+} from "../notifications/NotificationPreferences";
+import { useNotificationPreferences } from "../notifications/use-notification-preferences";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import type { User } from "firebase/auth";
@@ -9,27 +15,33 @@ import type {
   CheckoutRecipient,
   CheckoutSnapshot,
 } from "../../../packages/domain/purchase-checkout";
-import {
-  admitPurchaseCheckoutAcknowledgement,
-  checkoutRecipientSchema,
-} from "../../../packages/domain/purchase-checkout";
-import type {
-  ShippingRateConfig,
-  ShippingQuoteInput,
-} from "../../../packages/domain/shipping-rates";
+import { admitPurchaseCheckoutAcknowledgement } from "../../../packages/domain/purchase-checkout";
 import "./purchase-checkout.css";
 import { PurchaseThumbnail } from "./purchase-thumbnail";
+import { PurchaseSignIn } from "./purchase-sign-in";
+import { purchaseFeedback } from "./purchase-feedback";
+import { PurchasePaymentMethods } from "./purchase-payment-methods";
+import { PurchaseRegionAutocomplete } from "./purchase-region-autocomplete";
+import {
+  purchaseProvinceSelection,
+  type PurchaseProvince,
+} from "./purchase-region-search";
+import {
+  availablePurchasePaymentMethods,
+  isPurchasePaymentMethod,
+  type PurchasePaymentCapabilities,
+  type PurchasePaymentMethod,
+} from "./purchase-payment-selection";
+import {
+  purchaseRecipientFields,
+  validatePurchaseRecipient,
+  type PurchaseRecipientField,
+} from "./purchase-recipient-validation";
 const money = (n: number) => `${n.toLocaleString("vi-VN")} ₫`;
-type Province = {
-  code: string;
-  name: string;
-  communes: { code: string; name: string }[];
-};
 type Setup = {
-  regions: Province[];
-  shipping: ShippingRateConfig | null;
-  shippingOrigin: string;
+  regions: PurchaseProvince[];
   pricing: unknown;
+  paymentCapabilities?: PurchasePaymentCapabilities;
 };
 type Preview = CheckoutSnapshot & { previewHash: string };
 type SavedAddress = {
@@ -46,6 +58,7 @@ type Commit = {
   previewId: string;
   previewHash: string;
   confirmed: true;
+  paymentMethod?: PurchasePaymentMethod;
 };
 const blank: CheckoutRecipient = {
   recipient: "",
@@ -98,34 +111,73 @@ export function PurchaseCheckout({
     [recipient, setRecipient] = useState<CheckoutRecipient>(blank),
     [addresses, setAddresses] = useState<SavedAddress[]>([]),
     [saved, setSaved] = useState("");
+  const [addressReset, setAddressReset] = useState(0);
   const [step, setStep] = useState<1 | 2>(balance ? 2 : 1),
     [preview, setPreview] = useState<Preview | null>(null),
     [confirmed, setConfirmed] = useState(false),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
-  const [warehouse, setWarehouse] = useState<"texas_cali" | "oregon">(
-      "texas_cali",
-    ),
-    [category, setCategory] = useState(""),
-    [weight, setWeight] = useState("");
+    [error, setError] = useState(""),
+    [recipientAttempted, setRecipientAttempted] = useState(false);
+  const [paymentMethod, setPaymentMethod] =
+    useState<PurchasePaymentMethod | null>(null);
+  const enabledPaymentMethods = availablePurchasePaymentMethods(
+    setup?.paymentCapabilities,
+  );
+  const notifications = useNotificationPreferences(user, "checkout");
   const heading = useRef<HTMLHeadingElement>(null),
+    recipientForm = useRef<HTMLFormElement>(null),
     flight = useRef(false),
     pending = useRef<Commit | null>(null),
     generation = useRef(0);
   const key = `purchase-commit:${user?.uid ?? "guest"}:${balance ? `balance-${orderId}` : "initial"}`;
+  const fieldErrors = recipientAttempted
+    ? validatePurchaseRecipient(recipient).errors
+    : {};
+  function fieldProps(field: PurchaseRecipientField) {
+    return {
+      id: `purchase-${field}`,
+      name: field,
+      "aria-labelledby": `purchase-${field}-label`,
+      "aria-invalid": Boolean(fieldErrors[field]),
+      "aria-describedby": fieldErrors[field]
+        ? `purchase-${field}-error`
+        : undefined,
+    };
+  }
+  function fieldError(field: PurchaseRecipientField) {
+    return (
+      <span className="purchaseFieldError" id={`purchase-${field}-error`}>
+        {fieldErrors[field]}
+      </span>
+    );
+  }
   useEffect(() => {
     let active = true;
     pending.current = null;
     setPreview(null);
     setConfirmed(false);
     setStep(balance ? 2 : 1);
+    setRecipientAttempted(false);
+    setSetup(null);
+    setPaymentMethod(null);
     if (!user) return;
     void callService<Setup>("purchaseCheckoutSetup", {})
       .then((s) => {
-        if (active) setSetup(s);
+        if (active) {
+          setSetup(s);
+          setPaymentMethod(
+            availablePurchasePaymentMethods(s.paymentCapabilities)[0] ?? null,
+          );
+        }
       })
       .catch((e) => {
-        if (active) setError((e as Error).message);
+        if (active)
+          setError(
+            purchaseFeedback(
+              e,
+              "Chưa tải được thông tin mua hàng. Kiểm tra kết nối rồi thử lại.",
+            ),
+          );
       });
     if (db)
       void getDocs(
@@ -154,7 +206,9 @@ export function PurchaseCheckout({
         /^[0-9a-f-]{36}$/i.test(stored.operationId) &&
         /^[0-9a-f-]{36}$/i.test(stored.previewId) &&
         /^[a-f0-9]{64}$/.test(stored.previewHash) &&
-        stored.confirmed === true
+        stored.confirmed === true &&
+        (stored.paymentMethod === undefined ||
+          isPurchasePaymentMethod(stored.paymentMethod))
       ) {
         pending.current = stored;
         setError(
@@ -176,13 +230,18 @@ export function PurchaseCheckout({
       navigate(`/checkout/payment/${cart.activeCheckoutId}`, { replace: true });
   }, [cart.activeCheckoutId, navigate, balance]);
   useEffect(() => {
-    if (preview && !balance && preview.cartRevision !== cart.revision) {
+    if (
+      preview &&
+      !balance &&
+      !cart.activeCheckoutId &&
+      preview.cartRevision !== cart.revision
+    ) {
       setPreview(null);
       setConfirmed(false);
       setStep(1);
       setError("Giỏ đã đổi. Xem lại tổng quan trước khi thanh toán.");
     }
-  }, [cart.revision, preview, balance]);
+  }, [cart.revision, cart.activeCheckoutId, preview, balance]);
   useEffect(() => {
     if (!balance || !user) return;
     let active = true;
@@ -207,12 +266,19 @@ export function PurchaseCheckout({
       })
       .then((p) => {
         if (active && p) {
+          if (notifications.dirty) void notifications.save();
           setPreview(p);
           setRecipient(p.recipient);
         }
       })
       .catch((e) => {
-        if (active) setError((e as Error).message);
+        if (active)
+          setError(
+            purchaseFeedback(
+              e,
+              "Chưa mở được khoản cần thanh toán thêm. Kiểm tra kết nối rồi thử lại.",
+            ),
+          );
       });
     return () => {
       active = false;
@@ -224,45 +290,18 @@ export function PurchaseCheckout({
     setConfirmed(false);
     setPreview(null);
   }
-  function freightInput(): ShippingQuoteInput | undefined {
-    if (!weight.trim()) return undefined;
-    if (!/^\d+(?:[.,]\d{1,3})?$/.test(weight) || !category)
-      throw Error(
-        "Chọn loại hàng và nhập cân nặng hợp lệ, hoặc để trống để chốt cước sau.",
-      );
-    const grams = Number(weight.replace(",", ".")) * 1000;
-    if (!Number.isSafeInteger(grams) || grams <= 0 || grams > 1000000000)
-      throw Error("Cân nặng cần lớn hơn 0, tối đa 3 số lẻ.");
-    return {
-      direction: "US_VN",
-      warehouse,
-      service:
-        setup?.shipping?.rows.find(
-          (r) =>
-            r.id === category &&
-            r.warehouse === warehouse &&
-            r.direction === "US_VN",
-        )?.service ?? "cargo",
-      rowId: category,
-      weightGrams: grams,
-    };
-  }
   async function overview() {
     if (flight.current || !user) return;
     setError("");
-    const parsed = checkoutRecipientSchema.safeParse(recipient);
+    const { parsed, errors } = validatePurchaseRecipient(recipient);
+    setRecipientAttempted(true);
     if (!parsed.success) {
-      setError(
-        "Nhập người nhận, số điện thoại, tỉnh/thành, phường/xã và địa chỉ nhận hàng.",
-      );
-      heading.current?.focus();
-      return;
-    }
-    let shipping;
-    try {
-      shipping = freightInput();
-    } catch (e) {
-      setError((e as Error).message);
+      const first = purchaseRecipientFields.find((field) => errors[field]);
+      recipientForm.current
+        ?.querySelector<
+          HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+        >(`[name="${first}"]:not(:disabled)`)
+        ?.focus({ preventScroll: true });
       return;
     }
     flight.current = true;
@@ -274,7 +313,6 @@ export function PurchaseCheckout({
         operationId: crypto.randomUUID(),
         expectedRevision: cart.revision,
         recipient: parsed.data,
-        ...(shipping ? { shipping } : {}),
       });
       if (request !== generation.current) return;
       setPreview(p);
@@ -283,7 +321,13 @@ export function PurchaseCheckout({
       setStep(2);
       requestAnimationFrame(() => heading.current?.focus());
     } catch (e) {
-      if (request === generation.current) setError((e as Error).message);
+      if (request === generation.current)
+        setError(
+          purchaseFeedback(
+            e,
+            "Chưa tải được tổng quan. Thông tin nhận hàng vẫn được giữ; kiểm tra kết nối rồi thử lại.",
+          ),
+        );
     } finally {
       flight.current = false;
       setBusy(false);
@@ -293,7 +337,11 @@ export function PurchaseCheckout({
     if (
       flight.current ||
       !user ||
-      (!pending.current && (!preview || !confirmed))
+      (!pending.current &&
+        (!preview ||
+          !confirmed ||
+          !paymentMethod ||
+          !enabledPaymentMethods.includes(paymentMethod)))
     )
       return;
     setError("");
@@ -303,6 +351,7 @@ export function PurchaseCheckout({
       previewId: preview!.id,
       previewHash: preview!.previewHash,
       confirmed: true as const,
+      paymentMethod: paymentMethod!,
     };
     try {
       sessionStorage.setItem(key, JSON.stringify(command));
@@ -323,6 +372,7 @@ export function PurchaseCheckout({
           command,
         ),
         command.previewId,
+        command.paymentMethod,
       );
       if (request !== generation.current) return;
       sessionStorage.removeItem(key);
@@ -333,6 +383,13 @@ export function PurchaseCheckout({
     } catch (e) {
       if (request !== generation.current) return;
       const code = (e as { code?: string }).code ?? "";
+      if (isKnownRiskRejection(e)) {
+        // Typed admission failures occur before business writes; allow editing again.
+        sessionStorage.removeItem(key);
+        pending.current = null;
+        setError(code === "risk/cancelled" ? "" : (e as Error).message);
+        return;
+      }
       if (
         [
           "functions/aborted",
@@ -347,7 +404,12 @@ export function PurchaseCheckout({
         setConfirmed(false);
         setPreview(null);
         if (!balance) setStep(1);
-        setError((e as Error).message);
+        setError(
+          purchaseFeedback(
+            e,
+            "Chưa xác nhận được thông tin. Xem lại tổng quan trước khi thanh toán.",
+          ),
+        );
       } else
         setError(
           "Chưa rõ kết quả. Kiểm tra lại cùng lần đã gửi; không tạo thanh toán mới.",
@@ -358,20 +420,14 @@ export function PurchaseCheckout({
     }
   }
   const province = setup?.regions.find(
-      (p) => p.code === recipient.provinceCode,
-    ),
-    rows =
-      setup?.shipping?.rows.filter(
-        (r) => r.direction === "US_VN" && r.warehouse === warehouse,
-      ) ?? [];
+    (p) => p.code === recipient.provinceCode,
+  );
   if (!user)
     return (
       <section className="page purchaseCheckout">
         <h1>Hoàn tất đơn mua hộ</h1>
         <p>Đăng nhập để dùng giỏ và địa chỉ của bạn.</p>
-        <button className="primary" onClick={signIn}>
-          Đăng nhập để tiếp tục
-        </button>
+        <PurchaseSignIn signIn={signIn} />
       </section>
     );
   return (
@@ -397,6 +453,7 @@ export function PurchaseCheckout({
         </p>
       </header>
       <PurchaseJourney current={step} />
+      {!balance && <NotificationSaveStatus controller={notifications} />}
       {error && (
         <div className="purchaseError" role="alert">
           <p>{error}</p>
@@ -423,6 +480,8 @@ export function PurchaseCheckout({
         <div className="purchaseGrid">
           {step === 1 ? (
             <form
+              id="purchaseRecipientForm"
+              ref={recipientForm}
               className="purchaseCard recipientForm"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -438,6 +497,8 @@ export function PurchaseCheckout({
                   disabled={busy || Boolean(pending.current)}
                   onChange={(e) => {
                     setSaved(e.target.value);
+                    setAddressReset((revision) => revision + 1);
+                    setRecipientAttempted(false);
                     const a = addresses.find((a) => a.id === e.target.value);
                     setRecipient(
                       a
@@ -478,24 +539,37 @@ export function PurchaseCheckout({
               <fieldset disabled={busy || Boolean(pending.current)}>
                 <div className="purchaseFields">
                   <label>
-                    Người nhận
-                    <span className="requiredMark" aria-hidden="true">
-                      *
+                    <span
+                      className="purchaseFieldLabel"
+                      id="purchase-recipient-label"
+                    >
+                      Người nhận{" "}
+                      <span className="requiredMark" aria-hidden="true">
+                        *
+                      </span>
                     </span>
                     <input
+                      {...fieldProps("recipient")}
                       autoComplete="shipping name"
                       value={recipient.recipient}
                       onChange={(e) => edit({ recipient: e.target.value })}
                       maxLength={120}
                       required
                     />
+                    {fieldError("recipient")}
                   </label>
                   <label>
-                    Số điện thoại
-                    <span className="requiredMark" aria-hidden="true">
-                      *
+                    <span
+                      className="purchaseFieldLabel"
+                      id="purchase-phone-label"
+                    >
+                      Số điện thoại{" "}
+                      <span className="requiredMark" aria-hidden="true">
+                        *
+                      </span>
                     </span>
                     <input
+                      {...fieldProps("phone")}
                       autoComplete="shipping tel"
                       type="tel"
                       value={recipient.phone}
@@ -505,92 +579,104 @@ export function PurchaseCheckout({
                       maxLength={20}
                       required
                     />
+                    {fieldError("phone")}
                   </label>
                   <label>
-                    Quốc gia
+                    <span className="purchaseFieldLabel">Quốc gia</span>
                     <input value="Việt Nam" readOnly />
+                    <span className="purchaseFieldError" aria-hidden="true" />
                   </label>
-                  <label>
-                    Tỉnh / thành phố
-                    <span className="requiredMark" aria-hidden="true">
-                      *
-                    </span>
-                    <select
-                      required
+                  <div className="purchaseRegionField">
+                    <PurchaseRegionAutocomplete
+                      key={addressReset}
+                      {...fieldProps("provinceCode")}
+                      label="Tỉnh / thành phố"
+                      options={setup?.regions ?? []}
+                      disabled={
+                        !setup?.regions.length ||
+                        busy ||
+                        Boolean(pending.current)
+                      }
+                      placeholder={
+                        setup?.regions.length
+                          ? "Tìm tỉnh / thành phố"
+                          : "Chưa có danh mục tỉnh / thành phố"
+                      }
                       value={recipient.provinceCode}
-                      onChange={(e) => {
-                        const p = setup?.regions.find(
-                          (p) => p.code === e.target.value,
-                        );
-                        edit({
-                          provinceCode: e.target.value,
-                          province: p?.name ?? "",
-                          communeCode: "",
-                          commune: "",
-                        });
-                      }}
-                    >
-                      <option value="">Chọn tỉnh / thành phố</option>
-                      {setup?.regions.map((p) => (
-                        <option key={p.code} value={p.code}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Phường / xã
-                    <span className="requiredMark" aria-hidden="true">
-                      *
-                    </span>
-                    <select
-                      required
-                      disabled={!province}
+                      onSelect={(option) =>
+                        edit(
+                          purchaseProvinceSelection(
+                            setup?.regions ?? [],
+                            option?.code ?? "",
+                          ),
+                        )
+                      }
+                    />
+                    {fieldError("provinceCode")}
+                  </div>
+                  <div className="purchaseRegionField">
+                    <PurchaseRegionAutocomplete
+                      key={`${addressReset}:${recipient.provinceCode}`}
+                      {...fieldProps("communeCode")}
+                      label="Phường / xã"
+                      options={province?.communes ?? []}
+                      disabled={
+                        !province?.communes.length ||
+                        busy ||
+                        Boolean(pending.current)
+                      }
+                      placeholder={
+                        province
+                          ? "Tìm phường / xã"
+                          : "Chọn tỉnh / thành phố trước"
+                      }
                       value={recipient.communeCode}
-                      onChange={(e) =>
+                      onSelect={(option) =>
                         edit({
-                          communeCode: e.target.value,
-                          commune:
-                            province?.communes.find(
-                              (c) => c.code === e.target.value,
-                            )?.name ?? "",
+                          communeCode: option?.code ?? "",
+                          commune: option?.name ?? "",
                         })
                       }
-                    >
-                      <option value="">
-                        {province
-                          ? "Chọn phường / xã"
-                          : "Chọn tỉnh / thành phố trước"}
-                      </option>
-                      {province?.communes.map((c) => (
-                        <option key={c.code} value={c.code}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    />
+                    {fieldError("communeCode")}
+                  </div>
                   <label className="purchaseWide">
-                    Số nhà, đường, tòa nhà / căn hộ
-                    <span className="requiredMark" aria-hidden="true">
-                      *
+                    <span
+                      className="purchaseFieldLabel"
+                      id="purchase-street-label"
+                    >
+                      Số nhà, đường, tòa nhà / căn hộ{" "}
+                      <span className="requiredMark" aria-hidden="true">
+                        *
+                      </span>
                     </span>
                     <input
+                      {...fieldProps("street")}
                       required
                       autoComplete="shipping street-address"
                       value={recipient.street}
                       onChange={(e) => edit({ street: e.target.value })}
                       maxLength={300}
                     />
+                    {fieldError("street")}
                   </label>
                   <label className="purchaseWide">
-                    Ghi chú giao hàng <small>Không bắt buộc</small>
+                    <span
+                      className="purchaseFieldLabel"
+                      id="purchase-note-label"
+                    >
+                      Ghi chú giao hàng <small>Không bắt buộc</small>
+                    </span>
                     <textarea
+                      {...fieldProps("note")}
                       value={recipient.note}
                       onChange={(e) => edit({ note: e.target.value })}
                       maxLength={500}
                     />
+                    {fieldError("note")}
                   </label>
                 </div>
+                <CheckoutNotificationChoices controller={notifications} />
               </fieldset>
               {!setup?.regions.length && (
                 <p role="status">
@@ -603,18 +689,6 @@ export function PurchaseCheckout({
                   </button>
                 </p>
               )}
-              <button
-                type="submit"
-                className="primary"
-                disabled={
-                  busy ||
-                  cached ||
-                  Boolean(pending.current) ||
-                  !setup?.regions.length
-                }
-              >
-                Xem tổng quan →
-              </button>
             </form>
           ) : (
             <section className="purchaseCard purchaseReview">
@@ -642,10 +716,15 @@ export function PurchaseCheckout({
                     <strong>{line.name}</strong>
                     <small>
                       {line.quantity} sản phẩm ·{" "}
+                      {line.weightLb !== undefined
+                        ? `${line.weightLb.toLocaleString("vi-VN")} lb / sản phẩm · `
+                        : ""}{" "}
                       {line.kind === "custom" ? "Cần tìm mua" : "Giá niêm yết"}
                     </small>
                   </div>
-                  <strong>{money(line.total)}</strong>
+                  <strong>
+                    {money(preview?.orderPricing ? line.goods : line.total)}
+                  </strong>
                 </div>
               ))}
               <div className="purchaseDelivery">
@@ -672,10 +751,20 @@ export function PurchaseCheckout({
                   Việt Nam
                 </p>
               </div>
+              <PurchasePaymentMethods
+                manualOnly
+                value={paymentMethod}
+                enabledMethods={enabledPaymentMethods}
+                disabled={busy || Boolean(pending.current)}
+                onChange={(method) => {
+                  setPaymentMethod(method);
+                  setConfirmed(false);
+                }}
+              />
               {!balance && (
                 <p className="purchaseTerms">
-                  Giá niêm yết giữ trọn gói. Món cần tìm mua có thể phát sinh
-                  giá và cước; bạn duyệt khoản trả thêm trước khi gửi.
+                  Thanh toán 100% tiền sản phẩm, phí mua hộ và phí gửi bằng
+                  chuyển khoản ngân hàng.
                 </p>
               )}
             </section>
@@ -684,31 +773,62 @@ export function PurchaseCheckout({
             <h2>Chi tiết thanh toán</h2>
             {preview ? (
               <>
-                <div className="purchaseRow">
-                  <span>
-                    {balance ? "Đã thanh toán trước đó" : "Sản phẩm niêm yết"}
-                  </span>
-                  <strong>
-                    {money(
-                      balance ? (preview.previouslyPaid ?? 0) : preview.listed,
+                {preview.orderPricing ? (
+                  <>
+                    <div className="purchaseRow">
+                      <span>Tiền sản phẩm</span>
+                      <strong>{money(preview.orderPricing.goodsVnd)}</strong>
+                    </div>
+                    <div className="purchaseRow">
+                      <span>Phí mua hộ / đơn</span>
+                      <strong>
+                        {money(preview.orderPricing.serviceFeeVnd)}
+                      </strong>
+                    </div>
+                    <div className="purchaseRow">
+                      <span>
+                        Phí gửi ·{" "}
+                        {preview.orderPricing.weightLb.toLocaleString("vi-VN")}{" "}
+                        lb × {money(preview.orderPricing.shippingPerLbVnd)}
+                      </span>
+                      <strong>{money(preview.orderPricing.shippingVnd)}</strong>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="purchaseRow">
+                      <span>
+                        {balance
+                          ? "Đã thanh toán trước đó"
+                          : "Sản phẩm niêm yết"}
+                      </span>
+                      <strong>
+                        {money(
+                          balance
+                            ? (preview.previouslyPaid ?? 0)
+                            : preview.listed,
+                        )}
+                      </strong>
+                    </div>
+                    <div className="purchaseRow">
+                      <span>
+                        {balance
+                          ? "Khoản cần trả thêm"
+                          : "Giá hàng cần tìm mua"}
+                      </span>
+                      <strong>{money(preview.goods)}</strong>
+                    </div>
+                    {!balance && (
+                      <div className="purchaseRow">
+                        <span>Phí mua hộ</span>
+                        <strong>{money(preview.service)}</strong>
+                      </div>
                     )}
-                  </strong>
-                </div>
-                <div className="purchaseRow">
-                  <span>
-                    {balance ? "Khoản cần trả thêm" : "Giá hàng cần tìm mua"}
-                  </span>
-                  <strong>{money(preview.goods)}</strong>
-                </div>
-                {!balance && (
-                  <div className="purchaseRow">
-                    <span>Phí mua hộ</span>
-                    <strong>{money(preview.service)}</strong>
-                  </div>
+                  </>
                 )}
                 <div className="purchaseTotal">
                   <span>
-                    {balance ? "Thanh toán thêm" : "Thanh toán ban đầu"}
+                    {balance ? "Thanh toán thêm" : "Tổng thanh toán (100%)"}
                   </span>
                   <p>{money(preview.total)}</p>
                 </div>
@@ -723,121 +843,36 @@ export function PurchaseCheckout({
                 ? preview?.balanceReason === "sourcing"
                   ? "Khoản chênh lệch giá mua đã được bạn duyệt. Nhân viên chỉ mua vượt giá ban đầu khi đã đủ tiền; cước được chốt trước khi gửi."
                   : "Khoản này dựa trên chi phí cuối bạn đã duyệt. Nhân viên chỉ gửi hàng khi đủ tiền."
-                : "100% giá hàng và phí mua hộ. Giá niêm yết đã gồm cước; món cần tìm mua chốt cước trước khi gửi."}
+                : "Nhân viên xác nhận đã nhận đủ tiền trước khi mua hộ."}
             </p>
-            {!balance && cart.items.some((i) => i.kind === "custom") && (
-              <section
-                className="purchaseShipping"
-                aria-labelledby="purchaseShippingHeading"
-              >
-                <div className="purchaseSectionHeading">
-                  <h3 id="purchaseShippingHeading">Cước vận chuyển</h3>
-                  <Link to="/fees">Biểu phí ↗</Link>
-                </div>
-                <div className="purchaseFreight">
-                  <div>
-                    <span>
-                      Quốc tế dự tính
-                      {preview?.shipping.state === "reference"
-                        ? " · tham khảo"
-                        : ""}{" "}
-                      · chưa thu
-                    </span>
-                    <strong>
-                      {preview?.shipping.amountUsdMinor !== undefined
-                        ? new Intl.NumberFormat("vi-VN", {
-                            style: "currency",
-                            currency: "USD",
-                          }).format(preview.shipping.amountUsdMinor / 100)
-                        : preview?.shipping.state === "quote_required"
-                          ? "Cần báo giá"
-                          : preview?.shipping.state === "unavailable"
-                            ? "Chưa có cước"
-                            : "Chưa tính"}
-                    </strong>
-                  </div>
-                  <p>
-                    {preview?.shipping.amountUsdMinor !== undefined
-                      ? "Cước dự tính theo loại hàng và cân nặng đã nhập. Chưa gồm thông quan và giao nội địa."
-                      : "Chưa biết cân nặng? Có thể chốt cước sau, trước khi gửi."}
+            {step === 1 && (
+              <div className="purchaseOverviewAction">
+                {setup && !enabledPaymentMethods.length && (
+                  <p role="status">
+                    Chưa có thông tin chuyển khoản.{" "}
+                    <Link to="/support">Liên hệ hỗ trợ</Link>
                   </p>
-                </div>
-                <div className="purchaseRegion">
-                  <div>
-                    <span>Giao nội địa</span>
-                    <strong>
-                      {recipient.commune && recipient.province
-                        ? `${recipient.commune}, ${recipient.province}`
-                        : "Chọn địa chỉ ở bước Nhận hàng"}
-                    </strong>
-                  </div>
-                  <small>Phí cần xác nhận</small>
-                </div>
-                <details>
-                  <summary>Xem / điều chỉnh cước</summary>
-                  <fieldset disabled={busy || Boolean(pending.current)}>
-                    <label>
-                      Kho xuất gửi
-                      <select
-                        value={warehouse}
-                        onChange={(e) => {
-                          setWarehouse(e.target.value as typeof warehouse);
-                          setCategory("");
-                          setConfirmed(false);
-                          setPreview(null);
-                          setStep(1);
-                        }}
-                      >
-                        <option value="texas_cali">Texas / California</option>
-                        <option value="oregon">Oregon</option>
-                      </select>
-                    </label>
-                    <label>
-                      Loại hàng để ước tính
-                      <select
-                        value={category}
-                        onChange={(e) => {
-                          setCategory(e.target.value);
-                          setConfirmed(false);
-                          setPreview(null);
-                          setStep(1);
-                        }}
-                      >
-                        <option value="">Chọn loại hàng</option>
-                        {rows.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Tổng cân nặng dự kiến (kg)
-                      <input
-                        inputMode="decimal"
-                        value={weight}
-                        onChange={(e) => {
-                          setWeight(e.target.value);
-                          setConfirmed(false);
-                          setPreview(null);
-                          setStep(1);
-                        }}
-                        placeholder="Ví dụ: 1,5"
-                        maxLength={12}
-                      />
-                    </label>
-                  </fieldset>
-                  <p className="purchaseHint">
-                    Cước tối thiểu 1 kg; hàng cồng kềnh dùng cân quy đổi khi cao
-                    hơn cân thực. Nhân viên xác nhận loại hàng, cân nặng, thuế,
-                    bảo hiểm và cước giao nội địa trước khi bạn duyệt khoản trả
-                    thêm.
-                    {setup?.shippingOrigin === "reference"
-                      ? " Biểu phí đang hiển thị là dữ liệu tham khảo, chưa phải giá đã công bố."
-                      : ""}
-                  </p>
-                </details>
-              </section>
+                )}
+                <p className="purchaseValidationSummary" role="status">
+                  {Object.keys(fieldErrors).length > 0
+                    ? "Kiểm tra các ô được đánh dấu để tiếp tục."
+                    : ""}
+                </p>
+                <button
+                  type="submit"
+                  form="purchaseRecipientForm"
+                  className="primary"
+                  disabled={
+                    busy ||
+                    cached ||
+                    Boolean(pending.current) ||
+                    !setup?.regions.length ||
+                    !enabledPaymentMethods.length
+                  }
+                >
+                  {busy ? "Đang kiểm tra…" : "Xem tổng quan →"}
+                </button>
+              </div>
             )}
             {step === 2 && preview && (
               <div className="purchaseConfirm">
@@ -850,7 +885,7 @@ export function PurchaseCheckout({
                   />
                   <span>
                     Tôi đã kiểm tra món, địa chỉ và số tiền cần thanh toán{" "}
-                    {balance ? "thêm" : "ban đầu"}.
+                    {balance ? "thêm" : "toàn bộ"}.
                   </span>
                 </label>
                 <div className="purchaseActions">
@@ -869,7 +904,13 @@ export function PurchaseCheckout({
                   </button>
                   <button
                     className="primary"
-                    disabled={busy || !confirmed || Boolean(pending.current)}
+                    disabled={
+                      busy ||
+                      !confirmed ||
+                      Boolean(pending.current) ||
+                      !paymentMethod ||
+                      !enabledPaymentMethods.includes(paymentMethod)
+                    }
                     onClick={() => void commit()}
                   >
                     {busy ? "Đang xử lý…" : "Xác nhận & thanh toán"}

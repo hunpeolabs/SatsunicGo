@@ -664,3 +664,67 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Compact rate detail presentation, preserving units and readable touch controls. */
+.shippingRates--public .rateActiveRoute {
+  margin: 0 0 16px;
+  color: #163cff;
+  font-size: 15px;
+  font-weight: 500;
+}
+.shippingRates--public :is(h1, h2, h3, summary) {
+  font-weight: 600;
+}
+.shippingRates--public :is(label, th, strong) {
+  font-weight: 500;
+}
+.shippingRates--public .rateDetailToolbar {
+  grid-template-columns: minmax(150px, 1fr) minmax(180px, 2fr) minmax(
+      150px,
+      1fr
+    );
+  gap: 10px;
+  margin-top: 12px;
+}
+.shippingRates--public .rateDetailedTable :is(th, td) {
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 400;
+}
+.shippingRates--public .rateDetailedTable th {
+  font-weight: 500;
+}
+.shippingRates--public .rateDetailMeta {
+  margin: 8px 0;
+  font-size: 12px;
+}
+.shippingRates--public .rateCommonCondition {
+  padding: 8px 12px;
+}
+@media (max-width: 760px) {
+  .shippingRates--public .rateDetailToolbar {
+    grid-template-columns: 1fr 1fr;
+  }
+  .shippingRates--public .rateDetailSearch {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+}
+@media (max-width: 420px) {
+  .shippingRates--public .rateDetailToolbar {
+    grid-template-columns: 1fr;
+  }
+  .shippingRates--public .rateDetailedTable :is(th, td) {
+    padding: 8px 6px;
+  }
+}
+
+.shippingRates--public :is(input, select, button) {
+  font-weight: 400;
+}
+.shippingRates--public
+  :is(.rateDetailToolbar, .ratePublicFields)
+  :is(input, select) {
+  min-height: 44px;
+}

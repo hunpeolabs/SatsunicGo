@@ -32,7 +32,7 @@ async function mount(page: Page, mode: Mode = "success") {
     }
   });
   const source = await (
-    await page.request.get(`${baseURL}/src/features/crm/Dashboard.tsx`)
+    await page.request.get(`${baseURL}/src/features/commerce-admin/Dashboard.tsx`)
   ).text();
   const entry = await (
     await page.request.get(`${baseURL}/src/app/main.tsx`)
@@ -65,8 +65,8 @@ async function mount(page: Page, mode: Mode = "success") {
       const { createRoot } = (await import(${JSON.stringify(rootPath)})).default;
       await import('/src/styles/global.css');
       await import('/src/styles/public-ux.css');
-      await import('/src/features/crm/Workspace.css');
-      await import('/src/features/crm/crm-ux028.css');
+      await import('/src/features/commerce-admin/integrated-workspace.css');
+      await import('/src/features/commerce-admin/integrated-workbench.css');
       window.dashboard094Mode = ${JSON.stringify(mode)};
       window.dashboard094Calls = [];
       window.dashboard094Pending = [];
@@ -86,7 +86,7 @@ async function mount(page: Page, mode: Mode = "success") {
         if (mode === 'deferred') return new Promise(resolve => window.dashboard094Pending.push({ range, response, resolve }));
         return response;
       };
-      const { OperationalDashboard: Dashboard } = await import('/src/features/crm/Dashboard.tsx');
+      const { OperationalDashboard: Dashboard } = await import('/src/features/commerce-admin/Dashboard.tsx');
       const { ToastHost } = await import('/src/shared/Toast.tsx');
       const root = createRoot(document.getElementById('root'));
       window.dashboard094Unmount = () => root.unmount();

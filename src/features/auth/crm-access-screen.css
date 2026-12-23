@@ -20,6 +20,13 @@
 .crmAccess097 .entry {
   width: min(100%, 440px);
 }
+.crmAccess097[data-customer="true"] {
+  min-height: 66dvh;
+  background: #f6f8fc;
+}
+.crmAccess097[data-customer="true"] .entry > .demoLogin {
+  margin-top: 20px;
+}
 .crmAccess097 .brand {
   display: flex;
   justify-content: center;

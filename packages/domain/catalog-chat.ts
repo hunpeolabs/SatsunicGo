@@ -126,6 +126,8 @@ export function catalogChatAction(
     };
   }
   if (
+    text === "xac nhan lua chon va them vao gio" ||
+    text === "confirm selection and add to cart" ||
     text === "xac nhan lua chon va tao don" ||
     text === "confirm selection and create order"
   ) {

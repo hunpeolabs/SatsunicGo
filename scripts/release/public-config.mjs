@@ -3,6 +3,7 @@ export const PUBLIC_CONFIG_KEYS = Object.freeze([
   'VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_APP_ID',
   'VITE_FIREBASE_AUTH_DOMAIN', 'VITE_FIREBASE_STORAGE_BUCKET', 'VITE_FIREBASE_REGION',
   'VITE_RECAPTCHA_ENTERPRISE_SITE_KEY', 'VITE_USE_EMULATORS', 'VITE_BETA_RELEASE', 'VITE_GOOGLE_CLIENT_ID',
+  'VITE_RISK_ADMISSION_ENABLED', 'VITE_RISK_SCORE_SITE_KEY',
 ]);
 const required = PUBLIC_CONFIG_KEYS.slice(0, 7);
 const nonempty = value => typeof value === 'string' && value.trim() === value && value.length > 0 && !['undefined', 'null', 'true', 'false'].includes(value.toLowerCase());
@@ -37,6 +38,11 @@ export function validatePublicConfig(inputValue, optionsValue = {}) {
     if (input[key] !== undefined && input[key] !== 'false') failures.add(key === 'VITE_USE_EMULATORS' ? 'EMULATORS_NOT_DISABLED' : 'BETA_NOT_DISABLED');
   }
   if (input.VITE_GOOGLE_CLIENT_ID !== undefined && input.VITE_GOOGLE_CLIENT_ID !== '' && !/^[a-zA-Z0-9-]+\.apps\.googleusercontent\.com$/.test(input.VITE_GOOGLE_CLIENT_ID)) failures.add('GOOGLE_CLIENT_ID_INVALID');
+  if (input.VITE_RISK_ADMISSION_ENABLED !== undefined && !['true', 'false'].includes(input.VITE_RISK_ADMISSION_ENABLED)) failures.add('RISK_FLAG_INVALID');
+  if (input.VITE_RISK_ADMISSION_ENABLED === 'true') {
+    if (!/^[A-Za-z0-9_-]{20,100}$/.test(input.VITE_RISK_SCORE_SITE_KEY ?? '')) failures.add('RISK_SCORE_KEY_INVALID');
+    if (input.VITE_RISK_SCORE_SITE_KEY === input.VITE_RECAPTCHA_ENTERPRISE_SITE_KEY) failures.add('RISK_APPCHECK_KEY_REUSE');
+  }
   const appId = /^1:(\d+):web:([a-fA-F0-9]+)$/.exec(input.VITE_FIREBASE_APP_ID ?? '');
   // Project number is supplied by verified release identity, never inferred from a project name.
   const projectNumber = '278913913091';

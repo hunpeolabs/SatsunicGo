@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useId, useState } from "react";
 import type { User } from "firebase/auth";
 import { LoadingState } from "../../shared/Loading";
+import { login } from "../../shared/firebase";
 import "./customer-workspace.css";
 const Profile = lazy(() =>
   import("../profile/Profile").then((module) => ({ default: module.Profile })),
@@ -68,19 +69,12 @@ function AccountForm({
   useEffect(() => {
     onPendingChange?.(profilePending || membershipPending);
   }, [profilePending, membershipPending, onPendingChange]);
-  const [signInError, setSignInError] = useState("");
   async function signIn() {
     if (readOnly || blocked) return;
-    setSignInError("");
     try {
-      const { login } = await import("../../shared/firebase");
       await login();
     } catch {
-      setSignInError(
-        language === "vi"
-          ? "Chưa đăng nhập được. Anh/chị thử lại nhé."
-          : "Sign-in did not finish. Please try again.",
-      );
+      // The shared sign-in screen presents recovery without losing this task.
     }
   }
   const id = useId(),
@@ -127,7 +121,6 @@ function AccountForm({
           Membership
         </button>
       </div>
-      {signInError && <p role="alert">{signInError}</p>}
       <div id={`${id}-profile`} hidden={open !== "profile"} lang="vi">
         {visited.profile && (
           <Suspense

@@ -5,12 +5,12 @@ import {
   filterRateRows,
   normalizeRateSearch,
 } from "../../src/features/shipping/rate-detail-view";
-import { vietCargoReferenceRates } from "../../packages/domain/shipping-rates";
+import { satsunicgoReferenceRates } from "../../packages/domain/shipping-rates";
 describe("public shipping detail view", () => {
   it("matches Vietnamese without accents and all search tokens", () => {
     expect(normalizeRateSearch(" ĐIỀU KIỆN ")).toBe("dieu kien");
     expect(normalizeRateSearch("1,5 kg")).toBe(normalizeRateSearch("1.5 kg"));
-    const rows = vietCargoReferenceRates.rows;
+    const rows = satsunicgoReferenceRates.rows;
     const first = rows[0];
     expect(
       filterRateRows(rows, normalizeRateSearch(first.label), "all"),
@@ -18,7 +18,7 @@ describe("public shipping detail view", () => {
     expect(filterRateRows(rows, "not-a-real-group", "all")).toEqual([]);
   });
   it("partitions confirmation and listed rates without treating zero as unknown", () => {
-    const base = vietCargoReferenceRates.rows[0];
+    const base = satsunicgoReferenceRates.rows[0];
     const rows = [
       { ...base, amountMinor: 0 },
       { ...base, amountMinor: null },
@@ -29,7 +29,7 @@ describe("public shipping detail view", () => {
     expect(filterRateRows(rows, "", "all")).toEqual(rows);
   });
   it("preserves all original condition text and order including ambiguous conditions", () => {
-    const conditions = vietCargoReferenceRates.conditions;
+    const conditions = satsunicgoReferenceRates.conditions;
     expect(filterConditions(conditions, "").map((item) => item.text)).toEqual(
       conditions,
     );

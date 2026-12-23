@@ -1,9 +1,8 @@
-import {
-  loginFeedback,
-  publishAuthFailure,
-} from "../features/auth/auth-feedback";
+import { publishAuthFailure } from "../features/auth/auth-feedback";
+import { googlePopupLogin } from "../features/auth/google-popup-login";
 import { requestActionMfa } from "../features/auth/ActionMfa";
 import { runWithMfaRecovery } from "./mfa-recovery";
+import { runWithRiskRecovery, cancelRiskVerification } from "./risk-client";
 import { notify, withProgress } from "./feedback";
 import { serviceError } from "./service-error";
 import { initializeApp } from "firebase/app";
@@ -12,7 +11,6 @@ import {
   connectAuthEmulator,
   GoogleAuthProvider,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   getRedirectResult,
 } from "firebase/auth";
@@ -26,7 +24,7 @@ import {
   initializeAppCheck,
   ReCaptchaEnterpriseProvider,
 } from "firebase/app-check";
-import { captureMfa, clearMfa } from "../features/auth/mfa";
+import { captureMfa, clearMfa, pendingMfa } from "../features/auth/mfa";
 const env = import.meta.env;
 export const betaRelease = env.VITE_BETA_RELEASE === "true";
 export const configured =
@@ -81,26 +79,19 @@ if (local && auth && db && functions) {
     Number(env.VITE_FUNCTIONS_EMULATOR_PORT ?? 5101),
   );
 }
-export async function login() {
-  if (!auth) throw Error("Đăng nhập chưa được kích hoạt.");
-  const p = new GoogleAuthProvider();
-  try {
-    await signInWithPopup(auth, p);
-  } catch (e) {
-    if (captureMfa(e, auth)) return;
-    const code = (e as { code?: string }).code;
-    if (code === "auth/popup-blocked") {
-      try {
-        await signInWithRedirect(auth, p);
-      } catch (failure) {
-        throw Object.assign(new Error(loginFeedback(failure)), {
-          code: (failure as { code?: string }).code,
-        });
-      }
-    } else throw Object.assign(new Error(loginFeedback(e)), { code });
-  }
+export function login() {
+  // Finish or cancel the existing second-factor challenge before opening Google again.
+  if (pendingMfa()) return Promise.resolve();
+  return googlePopupLogin(
+    () => {
+      if (!auth) throw Error("AUTH_UNCONFIGURED");
+      return signInWithPopup(auth, new GoogleAuthProvider());
+    },
+    (error) => captureMfa(error, auth),
+  );
 }
 export async function logout() {
+  cancelRiskVerification();
   clearMfa();
   if (auth) await signOut(auth);
   for (const key of Object.keys(sessionStorage))
@@ -142,6 +133,8 @@ const readServices = new Set([
   "purchaseReceipt",
   "currentAskConversation",
   "listWork",
+  "listCommerceRecords",
+  "commerceReports",
   "readOwnerConfiguration",
   "ticketMessages",
   "publicPage",
@@ -169,36 +162,58 @@ const readServices = new Set([
   "productReviewRead",
   "productReviewEligibility",
   "productReviewAdmin",
+  "publicPurchaseConfig",
 ]);
-export async function callService<T>(name: string, data: unknown): Promise<T> {
+export async function callService<T>(
+  name: string,
+  data: unknown,
+  feedback: "global" | "inline" = "global",
+  recovery: { signal?: AbortSignal; riskInteractive?: boolean } = {},
+): Promise<T> {
   if (!functions || !navigator.onLine)
     throw Error("Không thể kết nối lúc này. Kiểm tra kết nối và thử lại.");
   const readOnly =
     readServices.has(name) ||
-    (name === "purchaseCheckout" && (data as {action?:string})?.action === "status") ||
-    (name === "purchaseDraftImage" && (data as {action?:string})?.action === "read") ||
+    (name === "purchaseCheckout" &&
+      (data as { action?: string })?.action === "status") ||
+    (name === "purchaseDraftImage" &&
+      (data as { action?: string })?.action === "read") ||
+    (name === "manualPurchaseSettings" && (data as { action?: string })?.action === "read") ||
+    (name === "manualPurchasePayments" && (data as { action?: string })?.action === "list") ||
     (name === "shippingRatesAdmin" &&
       (data as { action?: string })?.action === "read");
   try {
-    return (await recoverCallable(name, data, readOnly)).data as T;
+    return (await recoverCallable(name, data, readOnly, feedback === "inline", recovery))
+      .data as T;
   } catch (e) {
     const error = serviceError(e, "Chưa xử lý được. Thử lại sau.");
-    notify(error.message, "error");
+    if (feedback === "global" && error.code !== "risk/cancelled") notify(error.message, "error");
     throw error;
   }
 }
-async function recoverCallable(name: string, data: unknown, readOnly = false) {
+async function recoverCallable(
+  name: string,
+  data: unknown,
+  readOnly = false,
+  inline = false,
+  recovery: { signal?: AbortSignal; riskInteractive?: boolean } = {},
+) {
   const uid = auth?.currentUser?.uid;
   const path = window.location.pathname;
   const payload = structuredClone(data);
-  const execute = () =>
+  const operationId = crypto.randomUUID();
+  const stillCurrent = () => auth?.currentUser?.uid === uid && window.location.pathname === path && !recovery.signal?.aborted;
+  const executePayload = (transport: unknown) =>
     withProgress(
       () =>
         httpsCallable(functions!, name, { timeout: readOnly ? 15000 : 60000 })(
-          payload,
+          transport,
         ),
-      { overlay: !readOnly },
+      { overlay: !readOnly && !inline },
     );
+  const execute = () => runWithRiskRecovery({ name, payload, operationId, execute: executePayload, stillCurrent, signal: recovery.signal, interactive: recovery.riskInteractive,
+    verify: async (data) => (await httpsCallable<{ attemptId: string; token: string }, { grantId: string }>(functions!, "riskChallenge", { timeout: 20000 })(data)).data,
+  });
   return runWithMfaRecovery(
     execute,
     async () => {
@@ -206,6 +221,6 @@ async function recoverCallable(name: string, data: unknown, readOnly = false) {
         throw Error("Đăng nhập lại để tiếp tục.");
       await requestActionMfa(auth);
     },
-    () => auth?.currentUser?.uid === uid && window.location.pathname === path,
+    stillCurrent,
   );
 }

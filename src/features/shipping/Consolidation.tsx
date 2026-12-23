@@ -1,7 +1,7 @@
 import { notify } from "../../shared/feedback";
 import { ShippingStepForm } from "./ShippingStepForm";
 import { LoadingState } from "../../shared/Loading";
-import { CrmIcon, CrmReference, CrmState } from "../crm/CrmPresentation";
+import { CrmIcon, CrmReference, CrmState } from "../commerce-admin/CrmPresentation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { callService } from "../../shared/firebase";
 import type { Order } from "../../../packages/domain";
@@ -353,7 +353,7 @@ export function Consolidation({
       }
       if (!batch)
         needsFinalReview.current = currentOrders.some(
-          (order) => order.purchaseKind !== "catalog",
+          (order) => order.purchaseKind !== "catalog" && !order.orderPricing,
         );
       pending.current = {
         action: batch ? "dispatch" : "seal",

@@ -836,17 +836,20 @@ it("paid AI remains held before model invocation even with settings and quota st
     orderId: id,
   };
   await expect(ask.run(req(other, data))).rejects.toMatchObject({
-    code: "unavailable",
+    code: "failed-precondition",
+    details: { reason: "ASK_MODEL_PAUSED" },
   });
   const day = Math.floor(Date.now() / 86400000);
   await db.doc(`aiQuota/global-${day}`).set({ count: 500 });
   await expect(ask.run(req(customer, data))).rejects.toMatchObject({
-    code: "unavailable",
+    code: "failed-precondition",
+    details: { reason: "ASK_MODEL_PAUSED" },
   });
   expect((await db.doc(`aiQuota/global-${day}`).get()).data()?.count).toBe(500);
   await db.doc("settings/ai").set({ enabled: false, approved: false });
   await expect(ask.run(req(customer, data))).rejects.toMatchObject({
-    code: "unavailable",
+    code: "failed-precondition",
+    details: { reason: "ASK_MODEL_PAUSED" },
   });
 });
 it("technical quota retention requires approval and preserves current counters and financial records", async () => {

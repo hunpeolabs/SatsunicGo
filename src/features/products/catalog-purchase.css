@@ -1,0 +1,150 @@
+.catalogPurchase {
+  max-width: 860px;
+  color: #111c35;
+}
+.catalogPurchase > h1 {
+  font-size: clamp(26px, 4vw, 36px);
+  letter-spacing: -0.8px;
+  margin: 20px 0 28px;
+}
+.catalogPurchase .catalogPurchaseForm {
+  max-width: none;
+  gap: 20px;
+  padding: clamp(18px, 3vw, 28px);
+  border: 1px solid #e2e7ef;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 32px #111c3505;
+}
+.catalogPurchaseItem {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 22px;
+  align-items: center;
+}
+.catalogPurchaseImage {
+  width: 112px;
+  height: 112px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #edf0f5;
+  border-radius: 12px;
+  background: #f8f9fc;
+  overflow: hidden;
+}
+.catalogPurchaseImage img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 10px;
+  box-sizing: border-box;
+}
+.catalogPurchaseImage span {
+  padding: 10px;
+  font-size: 12px;
+  text-align: center;
+  color: #627089;
+}
+.catalogPurchaseInfo {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.catalogPurchaseInfo h2 {
+  margin: 0 0 10px;
+  font-size: 20px;
+  line-height: 1.35;
+}
+.catalogPurchaseInfo p {
+  margin: 5px 0;
+}
+.catalogPurchaseUnitPrice {
+  font-size: 18px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.catalogPurchaseUnitPrice span {
+  font-weight: 400;
+  color: #627089;
+  font-size: 13px;
+}
+.catalogPurchaseHint,
+.catalogPurchaseSummary > p:not(.catalogPurchaseTotal) {
+  font-size: 13px;
+  color: #52627a;
+  line-height: 1.65;
+}
+.catalogPurchaseOptions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 16px;
+  padding-top: 20px;
+  border-top: 1px solid #edf0f5;
+}
+.catalogPurchaseOptions label {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 240px);
+}
+.catalogPurchaseOptions label:last-child {
+  width: 120px;
+}
+.catalogPurchaseOptions input,
+.catalogPurchaseOptions select {
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+.catalogPurchaseSummary {
+  border-top: 1px solid #edf0f5;
+  padding-top: 16px;
+}
+.catalogPurchaseTotal {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: baseline;
+  margin: 0 0 12px;
+}
+.catalogPurchaseTotal strong {
+  color: #163cff;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.catalogPurchaseTerms {
+  color: #627089;
+  overflow-wrap: anywhere;
+}
+.catalogPurchaseForm > .primary {
+  min-height: 48px;
+}
+.catalogPurchase > button {
+  margin-top: 18px;
+}
+.catalogPurchase :is(button, input, select, a):focus-visible {
+  outline: 2px solid #163cff;
+  outline-offset: 3px;
+}
+@media (max-width: 480px) {
+  .catalogPurchaseItem {
+    grid-template-columns: 84px minmax(0, 1fr);
+    gap: 14px;
+  }
+  .catalogPurchaseImage {
+    width: 84px;
+    height: 92px;
+  }
+  .catalogPurchaseInfo h2 {
+    font-size: 17px;
+  }
+  .catalogPurchaseOptions label,
+  .catalogPurchaseOptions label:last-child {
+    width: 100%;
+  }
+  .catalogPurchaseTotal strong {
+    font-size: 22px;
+  }
+}

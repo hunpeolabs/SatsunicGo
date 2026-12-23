@@ -5,7 +5,7 @@ import {
   parseSnapshot,
   periodForDays,
   resolvePeriod,
-} from "../../src/features/crm/dashboard094-model";
+} from "../../src/features/commerce-admin/dashboard094-model";
 
 const now = Date.parse("2026-10-07T02:30:00Z");
 const day = 86400000;

@@ -1,3 +1,4 @@
+import { usePurchaseConfig } from "../shared/purchase-config";
 import { staffRoles } from "../shared/staff-access";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
@@ -6,12 +7,11 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "../shared/firebase";
 import { preloadNavigation } from "./route-modules";
 import { useCart } from "../features/cart/cart-store";
-import { CartIcon } from "../features/cart/AddToCart";
 const navigation = [
   ["Sản phẩm", "/products"],
-  ["Mua hộ", "/request"],
-  ["Biểu phí", "/fees"],
-  ["Membership", "/membership"],
+  ["Mua hộ theo yêu cầu", "/request"],
+  ["Phí dịch vụ", "/fees"],
+  ["Thành viên", "/membership"],
   ["Bài viết", "/posts"],
   ["Hỗ trợ", "/support"],
 ] as const;
@@ -19,7 +19,7 @@ const accountNavigation = [
   ["Hồ sơ và địa chỉ", "/account/profile"],
   ["Đơn của tôi", "/account"],
   ["Gửi yêu cầu mua hộ", "/request"],
-  ["Membership", "/membership"],
+  ["Thành viên", "/membership"],
   ["Hỗ trợ", "/support"],
   ["Bảo mật tài khoản", "/account/security"],
 ] as const;
@@ -180,18 +180,27 @@ export function AccountProfile({
 }
 export function SiteHeader({
   user,
+  signIn,
   signOut,
   busy,
+  signInReady,
 }: {
   user: User | null;
+  signIn: () => Promise<void>;
   signOut: () => Promise<void>;
   busy: boolean;
+  signInReady: boolean;
 }) {
-  const { cart, loading, error, cached } = useCart();
-  const cartCount = cart.items.reduce((sum, item) => sum + item.quantity, 0);
+  const { cart, loading, error, cached, guestItems } = useCart();
+  const cartCount = [...cart.items, ...guestItems].reduce(
+    (sum, item) => sum + item.quantity,
+    0,
+  );
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const header = useRef<HTMLElement>(null);
+  const primaryNavigation = useRef<HTMLElement>(null);
+  const focusMenuOnOpen = useRef(false);
   const [compact, setCompact] = useState(false);
   useEffect(() => {
     let small = false;
@@ -219,6 +228,10 @@ export function SiteHeader({
   }, [pathname]);
   useEffect(() => {
     if (!open) return;
+    if (focusMenuOnOpen.current) {
+      primaryNavigation.current?.querySelector<HTMLAnchorElement>("a")?.focus();
+      focusMenuOnOpen.current = false;
+    }
     const close = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setOpen(false);
@@ -276,6 +289,8 @@ export function SiteHeader({
           </span>
         </Link>
         <nav
+          ref={primaryNavigation}
+          className="primaryNavigation"
           id="primary-navigation"
           aria-label="Điều hướng chính"
           data-open={open}
@@ -283,7 +298,18 @@ export function SiteHeader({
           onFocusCapture={preloadNavigation}
         >
           {navigation.map(([label, path]) => (
-            <NavLink key={path} to={path} onClick={() => setOpen(false)}>
+            <NavLink
+              key={path}
+              to={path}
+              className={
+                path === "/request"
+                  ? "requestNav"
+                  : path === "/products"
+                    ? "catalogNav"
+                    : undefined
+              }
+              onClick={() => setOpen(false)}
+            >
               {label}
             </NavLink>
           ))}
@@ -299,7 +325,7 @@ export function SiteHeader({
             to="/cart"
             onClick={() => setOpen(false)}
             aria-label={
-              error
+              error && cached
                 ? "Giỏ hàng chưa tải được"
                 : loading
                   ? "Giỏ hàng đang tải"
@@ -308,8 +334,8 @@ export function SiteHeader({
                     : `Giỏ hàng, ${cartCount} sản phẩm`
             }
           >
-            <CartIcon />
-            {!loading && !error && cartCount > 0 && (
+            Giỏ hàng
+            {!loading && !(error && cached) && cartCount > 0 && (
               <span aria-hidden="true">
                 {cartCount > 99 ? "99+" : cartCount}
               </span>
@@ -320,10 +346,11 @@ export function SiteHeader({
             to="/request"
             onPointerEnter={preloadNavigation}
             onFocus={preloadNavigation}
+            onClick={() => setOpen(false)}
           >
-            Mua hộ <span aria-hidden="true">↗</span>
+            Mua hộ theo yêu cầu
           </Link>
-          {user && (
+          {user ? (
             <AccountProfile
               key={user.uid}
               user={user}
@@ -332,6 +359,15 @@ export function SiteHeader({
               onOpen={() => setOpen(false)}
               navigationOpen={open}
             />
+          ) : (
+            <button
+              type="button"
+              className="headerSignIn"
+              disabled={!signInReady || busy}
+              onClick={() => { setOpen(false); void signIn(); }}
+            >
+              Đăng nhập
+            </button>
           )}
           <button
             type="button"
@@ -340,7 +376,10 @@ export function SiteHeader({
             aria-controls="primary-navigation"
             aria-expanded={open}
             aria-label={open ? "Đóng menu" : "Mở menu"}
-            onClick={() => setOpen((value) => !value)}
+            onClick={(event) => {
+              focusMenuOnOpen.current = !open && event.detail === 0;
+              setOpen((value) => !value);
+            }}
           >
             <span aria-hidden="true" />
             <span aria-hidden="true" />
@@ -351,8 +390,38 @@ export function SiteHeader({
   );
 }
 export function SiteFooter() {
+  const { config } = usePurchaseConfig();
   return (
     <footer className="siteFooter compactFooter">
+      {
+        <details className="purchaseSupportChat">
+          <summary>Chat với người mua hộ</summary>
+          <div>
+            <p>Trao đổi trực tiếp để được hỗ trợ mua hàng Mỹ.</p>
+            {config?.messengerUrl && (
+              <a
+                href={config.messengerUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Messenger
+              </a>
+            )}
+            {config?.zaloUrl && (
+              <a
+                href={config.zaloUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Zalo
+              </a>
+            )}
+            {!config?.messengerUrl && !config?.zaloUrl && (
+              <Link to="/support">Liên hệ hỗ trợ</Link>
+            )}
+          </div>
+        </details>
+      }
       <div className="compactFooterInner">
         <div className="footerBrandBlock">
           <Link className="brand" to="/">

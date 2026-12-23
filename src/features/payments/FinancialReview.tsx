@@ -1,5 +1,5 @@
 import { StepForm, StepStage } from "../../shared/StepForm";
-import { CrmIcon, CrmState } from "../crm/CrmPresentation";
+import { CrmIcon, CrmState } from "../commerce-admin/CrmPresentation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { callService } from "../../shared/firebase";
 import type { Order } from "../../../packages/domain";

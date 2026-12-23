@@ -1,0 +1,80 @@
+.riskVerification {
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  height: min(810px, calc(100dvh - 32px));
+  max-height: calc(100dvh - 32px);
+  color: #111c35;
+  background: #fff;
+  overflow: hidden;
+  box-shadow: 0 16px 64px #111c3540;
+}
+.riskVerification[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.riskVerification::backdrop {
+  background: #111c3566;
+  backdrop-filter: blur(6px);
+}
+.riskVerification header {
+  padding: 16px 20px 8px;
+}
+.riskVerification h2 {
+  font-size: 1.1875rem;
+  margin: 0 0 6px;
+}
+.riskVerification p {
+  font-size: 0.875rem;
+  margin: 0;
+}
+.riskVerificationFrame {
+  min-height: 0;
+  overflow: auto;
+}
+.riskVerification iframe {
+  display: block;
+  border: 0;
+  width: 100%;
+  height: 100%;
+}
+.riskVerification footer {
+  padding: 8px 20px 16px;
+  background: #fff;
+}
+.riskVerification footer button {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #cad1df;
+  border-radius: 10px;
+  color: #111c35;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.riskVerification small {
+  display: block;
+  font-size: 0.6875rem;
+  line-height: 1.5;
+  margin-top: 8px;
+}
+.riskVerification a {
+  color: #163cff;
+}
+.riskVerification button:focus-visible,
+.riskVerification a:focus-visible {
+  outline: 2px solid #163cff;
+  outline-offset: 2px;
+}
+@media (max-width: 360px) {
+  .riskVerification {
+    max-width: calc(100vw - 8px);
+    width: calc(100vw - 8px);
+  }
+  .riskVerification header,
+  .riskVerification footer {
+    padding-inline: 16px;
+  }
+}

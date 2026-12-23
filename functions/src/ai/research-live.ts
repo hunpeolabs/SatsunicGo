@@ -1,3 +1,15 @@
+import {
+  isPurchaseMarketActive,
+  purchaseUnavailableMessage,
+} from "../../../packages/domain/service-availability";
+import {
+  admitDemoResearch,
+  demoResearch,
+  demoResearchReservation,
+  isDemoResearchUser,
+  researchPolicyPaths,
+  type DemoResearchAdmission,
+} from "./research-demo-admission";
 import { createHash } from "node:crypto";
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -24,6 +36,8 @@ import {
 } from "../../../packages/domain/ask-web";
 import { geminiResearch, researchReservation } from "./research-gemini";
 import { vertexResearchTransport } from "./research-transport";
+import { modelPausedError } from "./model-pause";
+import { readRiskGrant, riskTransport, type RiskAdmission } from "../security/risk-admission";
 
 const digest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -51,6 +65,12 @@ export const discoveryPolicySchema = z
     budgetImportHash: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict();
+export function demoResearchPolicyHash(settings: unknown, merchants: unknown) {
+  return digest([
+    discoveryPolicySchema.parse(settings),
+    researchPolicySchema.parse(merchants),
+  ]);
+}
 /** Existing lifetime ledger must include the prior local reservations. Never initialize it here. */
 export function discoveryLedgerAdmission(
   ledger: unknown,
@@ -88,13 +108,18 @@ function assertCatalogScope(collection: string) {
 export async function runWebDiscovery(
   uid: string,
   value: unknown,
-  transport = vertexResearchTransport(),
+  transport?: ReturnType<typeof vertexResearchTransport>,
   signal = AbortSignal.timeout(45000),
   catalogCollection = "products",
+  riskAdmission?: RiskAdmission,
 ) {
   assertCatalogScope(catalogCollection);
   const input = webDiscoveryInputSchema.parse(value),
-    db = getFirestore();
+    db = getFirestore(),
+    paths = researchPolicyPaths(uid);
+  if (!isPurchaseMarketActive(input.market))
+    throw new HttpsError("failed-precondition", purchaseUnavailableMessage);
+  let demo: DemoResearchAdmission | undefined;
   if (
     redactChat(input.query) !== input.query ||
     /https?:\/\/|[\r\n]/i.test(input.query) ||
@@ -111,23 +136,36 @@ export async function runWebDiscovery(
   const queryHash = digest({ query: input.query, market: input.market });
   const key = digest({ uid, conversationId: input.conversationId, queryHash });
   const ref = db.doc(`askWebDiscovery/${key}`),
-    budget = db.doc("askResearchBudget/lifetime");
+    budget = db.doc(paths.budget);
   const admission = await db.runTransaction(async (tx) => {
     const now = Date.now();
-    const [user, access, conversation, settings, merchants, ledger, prior] =
-      await Promise.all([
-        tx.get(db.doc(`users/${uid}`)),
-        tx.get(db.doc(`staffAccess/${uid}`)),
-        tx.get(db.doc(`askConversations/${uid}-${input.conversationId}`)),
-        tx.get(db.doc("settings/askWebDiscovery")),
-        tx.get(db.doc("settings/askResearch")),
-        tx.get(budget),
-        tx.get(ref),
-      ]);
+    const [
+      user,
+      access,
+      conversation,
+      settings,
+      merchants,
+      ledger,
+      prior,
+      demoPolicy,
+    ] = await Promise.all([
+      tx.get(db.doc(`users/${uid}`)),
+      tx.get(db.doc(`staffAccess/${uid}`)),
+      tx.get(db.doc(`askConversations/${uid}-${input.conversationId}`)),
+      tx.get(db.doc(paths.discovery)),
+      tx.get(db.doc(paths.merchants)),
+      tx.get(budget),
+      tx.get(ref),
+      isDemoResearchUser(uid)
+        ? tx.get(db.doc(demoResearch.admissionPath))
+        : Promise.resolve(null),
+    ]);
     const c = askConversationSchema.safeParse(conversation.data()),
       policy = discoveryPolicySchema.safeParse(settings.data()),
       p = researchPolicySchema.safeParse(merchants.data());
-    if (user.data()?.locked || access.data()?.locked)
+    if (isDemoResearchUser(uid))
+      demo = admitDemoResearch(uid, demoPolicy?.data(), now);
+    if ((demo && !user.exists) || user.data()?.locked || access.data()?.locked)
       throw new HttpsError(
         "permission-denied",
         "Không thể tìm web với tài khoản này.",
@@ -170,17 +208,20 @@ export async function runWebDiscovery(
         policyHash: row.policyHash as string,
       };
     }
+    const consumeRisk = await readRiskGrant(tx, riskAdmission, "ask_web");
     let reservedVnd: number;
     try {
-      reservedVnd = discoveryLedgerAdmission(
-        ledger.data(),
-        policy.data.budgetImportHash,
-        now,
-        process.env.GCLOUD_PROJECT === "demo-satsunicgo" &&
-          process.env.FUNCTIONS_EMULATOR === "true"
-          ? 0
-          : 50000,
-      );
+      reservedVnd = demo
+        ? demoResearchReservation(demo, ledger.data(), now)
+        : discoveryLedgerAdmission(
+            ledger.data(),
+            policy.data.budgetImportHash,
+            now,
+            process.env.GCLOUD_PROJECT === "demo-satsunicgo" &&
+              process.env.FUNCTIONS_EMULATOR === "true"
+              ? 0
+              : 50000,
+          );
     } catch {
       throw new HttpsError(
         "resource-exhausted",
@@ -238,6 +279,7 @@ export async function runWebDiscovery(
         policyHash: "",
       };
     const policyHash = digest([policy.data, p.data]);
+    consumeRisk();
     tx.update(budget, { reservedVnd, updatedAt: now });
     tx.create(ref, {
       ownerId: uid,
@@ -256,15 +298,57 @@ export async function runWebDiscovery(
     throw new HttpsError("failed-precondition", admission.error);
   if (admission.result) return admission.result;
   // Durable reservation already exists. A failed/unknown dispatch is never retried or refunded.
+  const checkedDemo = demo;
+  const recheck = async () => {
+    if (!checkedDemo) return;
+    const [
+      account,
+      access,
+      policy,
+      merchants,
+      approved,
+      conversation,
+      reservation,
+    ] = await db.getAll(
+      db.doc(`users/${uid}`),
+      db.doc(`staffAccess/${uid}`),
+      db.doc(demoResearch.admissionPath),
+      db.doc(paths.merchants),
+      db.doc(paths.discovery),
+      db.doc(`askConversations/${uid}-${input.conversationId}`),
+      ref,
+    );
+    const current = admitDemoResearch(uid, policy.data());
+    if (
+      !account.exists ||
+      account.get("locked") ||
+      access.get("locked") ||
+      current.policyHash !== checkedDemo.policyHash ||
+      demoResearchPolicyHash(approved.data(), merchants.data()) !==
+        admission.policyHash ||
+      conversation.get("ownerId") !== uid ||
+      conversation.get("version") !== input.expectedVersion ||
+      conversation.get("pendingOperation") ||
+      reservation.get("state") !== "reserved" ||
+      reservation.get("ownerId") !== uid ||
+      reservation.get("reserveVnd") !== 25000
+    )
+      throw Error("DEMO_RESEARCH_CONTEXT_CHANGED");
+  };
+  if (checkedDemo && transport)
+    throw Error("DEMO_RESEARCH_CUSTOM_TRANSPORT_DENIED");
+  const activeTransport =
+    transport ?? vertexResearchTransport(checkedDemo, recheck);
   const discovery = await geminiResearch(
     { query: input.query, market: input.market },
     admission.policy,
     async () => {
       signal.throwIfAborted();
     },
-    transport.send,
+    activeTransport.send,
     signal,
-    transport.redirect,
+    activeTransport.redirect,
+    checkedDemo,
   );
   const now = Date.now(),
     result = webDiscoveryResultSchema.parse({
@@ -279,18 +363,30 @@ export async function runWebDiscovery(
       suggestionsHtml: discovery.suggestionsHtml,
     });
   await db.runTransaction(async (tx) => {
-    const [user, access, c, p, settings, prior] = await Promise.all([
-      tx.get(db.doc(`users/${uid}`)),
-      tx.get(db.doc(`staffAccess/${uid}`)),
-      tx.get(db.doc(`askConversations/${uid}-${input.conversationId}`)),
-      tx.get(db.doc("settings/askResearch")),
-      tx.get(db.doc("settings/askWebDiscovery")),
-      tx.get(ref),
-    ]);
+    const [user, access, c, p, settings, prior, demoPolicy] = await Promise.all(
+      [
+        tx.get(db.doc(`users/${uid}`)),
+        tx.get(db.doc(`staffAccess/${uid}`)),
+        tx.get(db.doc(`askConversations/${uid}-${input.conversationId}`)),
+        tx.get(db.doc(paths.merchants)),
+        tx.get(db.doc(paths.discovery)),
+        tx.get(ref),
+        checkedDemo
+          ? tx.get(db.doc(demoResearch.admissionPath))
+          : Promise.resolve(null),
+      ],
+    );
+    if (
+      checkedDemo &&
+      admitDemoResearch(uid, demoPolicy?.data()).policyHash !==
+        checkedDemo.policyHash
+    )
+      throw Error("DEMO_RESEARCH_CONTEXT_CHANGED");
     const conversation = askConversationSchema.safeParse(c.data()),
       policy = researchPolicySchema.safeParse(p.data()),
       approved = discoveryPolicySchema.safeParse(settings.data());
     if (
+      (checkedDemo && !user.exists) ||
       user.data()?.locked ||
       access.data()?.locked ||
       !conversation.success ||
@@ -336,21 +432,11 @@ export const askWebDiscovery = onCall(
     enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== "true",
   },
   async (req) => {
-    const uid = requireVerifiedGoogle(req.auth);
-    try {
-      return await runWebDiscovery(uid, req.data);
-    } catch (error) {
-      if (error instanceof HttpsError) throw error;
-      if (error instanceof z.ZodError)
-        throw new HttpsError(
-          "invalid-argument",
-          "Thông tin tìm web chưa hợp lệ.",
-        );
-      throw new HttpsError(
-        "unavailable",
-        "Chưa xác nhận được kết quả tìm web. Ngân sách đã giữ sẽ không tự dùng lại.",
-      );
-    }
+    requireVerifiedGoogle(req.auth);
+    const parsed = webDiscoveryInputSchema.safeParse(riskTransport(req.data).business);
+    if (!parsed.success)
+      throw new HttpsError("invalid-argument", "Yêu cầu tìm web chưa hợp lệ.");
+    throw modelPausedError();
   },
 );
 export async function runWebSelect(
@@ -369,28 +455,36 @@ export async function runWebSelect(
       "Kiểm tra mẫu và số lượng trước khi điền bản nháp.",
     );
   const input = parsed.data,
-    db = getFirestore();
+    db = getFirestore(),
+    paths = researchPolicyPaths(uid);
   const outcome = await db.runTransaction(async (tx) => {
-    const [user, access, conversation, saved, settings, merchants] =
+    const [user, access, conversation, saved, settings, merchants, demoPolicy] =
       await Promise.all([
         tx.get(db.doc(`users/${uid}`)),
         tx.get(db.doc(`staffAccess/${uid}`)),
         tx.get(db.doc(`askConversations/${uid}-${input.conversationId}`)),
         tx.get(db.doc(`askWebDiscovery/${input.discoveryId}`)),
-        tx.get(db.doc("settings/askWebDiscovery")),
-        tx.get(db.doc("settings/askResearch")),
+        tx.get(db.doc(paths.discovery)),
+        tx.get(db.doc(paths.merchants)),
+        isDemoResearchUser(uid)
+          ? tx.get(db.doc(demoResearch.admissionPath))
+          : Promise.resolve(null),
       ]);
+    if (isDemoResearchUser(uid)) admitDemoResearch(uid, demoPolicy?.data());
     const c = askConversationSchema.safeParse(conversation.data()),
       result = webDiscoveryResultSchema.safeParse(saved.data()?.result),
       policy = discoveryPolicySchema.safeParse(settings.data()),
       p = researchPolicySchema.safeParse(merchants.data()),
       now = Date.now();
     if (
+      (isDemoResearchUser(uid) && !user.exists) ||
       user.data()?.locked ||
       access.data()?.locked ||
       saved.data()?.ownerId !== uid
     )
       throw new HttpsError("permission-denied", "Không thể chọn nguồn này.");
+    if (result.success && !isPurchaseMarketActive(result.data.market))
+      throw new HttpsError("failed-precondition", purchaseUnavailableMessage);
     if (
       !c.success ||
       c.data.ownerId !== uid ||

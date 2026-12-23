@@ -30,7 +30,7 @@ for (const width of [1440, 390])
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     const source = await (
-      await page.request.get(`${base}/src/features/crm/Workspace.tsx`)
+      await page.request.get(`${base}/src/features/commerce-admin/CommerceWorkspace.tsx`)
     ).text();
     const entry = await (
       await page.request.get(`${base}/src/app/main.tsx`)
@@ -52,6 +52,7 @@ for (const width of [1440, 390])
       window.reads=(window.reads||[]).concat(name);
       if(/Command|save|financeReview|verifyTransfer/i.test(name))throw Error('Fixture blocks writes');
       if(window.mode==='error')throw Object.assign(Error('Synthetic unavailable'),{code:'functions/unavailable'});
+      if(name==='commerceReports')return {asOf:Date.now(),truncated:false,stock:[],sales:{orders:0,reconciledVnd:0,refundedVnd:0,averageVnd:null,delivered:0,channels:[],businessOrders:0,businessCustomers:0,hours:[]},expired:[],held:[],expiring:[],expiryAlertDays:null,countAccuracy:null,goalVnd:null,inTransit:0};
       if(name==='readOwnerConfiguration')return {pricing:null};
       if(name==='membershipReminderRead')return {enabled:false,days:7};
       return {rows:[],items:[],next:null,documents:[],plans:[],config:null,settings:null,messages:[],approved:false,daysBeforeExpiry:null,asOf:Date.now()};
@@ -73,7 +74,7 @@ for (const width of [1440, 390])
     const {MemoryRouter,Routes,Route}=await import(${JSON.stringify(router)});
     const {createRoot}=(await import(${JSON.stringify(root)})).default;
     await import('/src/styles/global.css');await import('/src/styles/public-ux.css');
-    const {Workspace}=await import('/src/features/crm/Workspace.tsx');
+    const {CommerceWorkspace:Workspace}=await import('/src/features/commerce-admin/CommerceWorkspace.tsx');
     const {ToastHost}=await import('/src/shared/Toast.tsx');
     const user={uid:'synthetic104',displayName:'Nhân viên kiểm thử',email:'fixture@example.test',photoURL:null,providerData:[]};
     class Boundary extends React.Component{constructor(props){super(props);this.state={error:''}}static getDerivedStateFromError(e){return {error:e.message}}render(){return this.state.error?React.createElement('pre',null,'APP ERROR '+this.state.error):this.props.children}}

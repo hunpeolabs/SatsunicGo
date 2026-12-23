@@ -25,6 +25,10 @@ export function useActionPreview(options: {
   history: boolean;
   accountPending: boolean;
   onReview: () => void;
+  purchaseEntry?: (
+    input: CommerceMutation,
+    admit?: () => boolean,
+  ) => Promise<boolean>;
 }) {
   const current = useRef(options);
   current.current = options;
@@ -341,6 +345,42 @@ export function useActionPreview(options: {
   async function request(input: CommerceMutation, approve = false) {
     const command = canonical(input);
     if (!command) return "blocked" as const;
+    if (
+      current.current.purchaseEntry &&
+      ["catalogCheckout", "submitRequest"].includes(command.action)
+    ) {
+      const c = current.current.commerce;
+      if (
+        running.current ||
+        current.current.history ||
+        current.current.accountPending ||
+        c.busy ||
+        c.pendingOperation ||
+        c.readinessIssue(command.action)
+      )
+        return "blocked" as const;
+      invalidate();
+      const capturedRevision = revision.current;
+      const capturedIdentity = previewJson(c.commandIdentity());
+      running.current = true;
+      try {
+        return (await current.current.purchaseEntry(
+          command,
+          () =>
+            !current.current.history &&
+            !current.current.accountPending &&
+            revision.current === capturedRevision &&
+            !current.current.commerce.pendingOperation &&
+            !current.current.commerce.readinessIssue(command.action) &&
+            previewJson(current.current.commerce.commandIdentity()) ===
+              capturedIdentity,
+        ))
+          ? ("confirmed" as const)
+          : ("blocked" as const);
+      } finally {
+        running.current = false;
+      }
+    }
     if (approve && previewRef.current) return confirm(command);
     return (await prepare(command))
       ? ("review" as const)
@@ -377,6 +417,11 @@ export function useActionPreview(options: {
   );
   const commerce: Commerce = {
     ...options.commerce,
+    adoptGuestDraft() {
+      if (current.current.history || current.current.accountPending) return;
+      invalidate();
+      current.current.commerce.adoptGuestDraft();
+    },
     setDraft(next) {
       if (current.current.history || current.current.accountPending) return;
       invalidate();
@@ -401,8 +446,7 @@ export function useActionPreview(options: {
       if (current.current.history || current.current.accountPending)
         return false;
       if (isPreviewAction(input.action)) {
-        await request(input);
-        return false;
+        return (await request(input)) === "confirmed";
       }
       invalidate();
       const admittedRevision = revision.current;

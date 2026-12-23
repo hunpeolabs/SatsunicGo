@@ -1,7 +1,9 @@
+import { isPurchaseMarketActive } from "../../packages/domain/service-availability";
 import { contentRow, type RichNode } from "./content-row";
 import { selectedProducts } from "../../packages/domain/product-selection";
 import {
   useCallback,
+  useMemo,
   useEffect,
   useRef,
   useState,
@@ -39,6 +41,9 @@ export type ContentRow = {
   publishAt?: number;
   featured?: boolean;
   featuredOrder?: number;
+  weightLb?: number;
+  ingredients?: string;
+  galleryMediaIds?: string[];
   manufacturingOrigin?: string;
   brand?: string;
   productSummary?: string;
@@ -63,7 +68,11 @@ export type ContentRow = {
   seoTitle?: string;
   seoDescription?: string;
 };
-function store(kind: "products" | "posts") {
+function store(
+  kind: "products" | "posts",
+  after?: string,
+  studioAfter?: string,
+) {
   return createLiveCache<ContentRow>((next, fail) => {
     if (!db) {
       fail();
@@ -102,7 +111,13 @@ function store(kind: "products" | "posts") {
             caches[index] = snapshot.metadata.fromCache;
             ready |= 1 << index;
             if (ready === 3 && !failed)
-              next(selectedProducts(selected, legacy), caches.some(Boolean));
+              next(
+                selectedProducts(
+                  selected.filter((row) => isPurchaseMarketActive(row.market)),
+                  legacy.filter((row) => isPurchaseMarketActive(row.market)),
+                ),
+                caches.some(Boolean),
+              );
           },
           () => {
             failed = true;
@@ -122,6 +137,10 @@ function store(kind: "products" | "posts") {
         query(
           collection(db!, source),
           where("status", "==", "published"),
+          orderBy(documentId()),
+          ...((index === 0 ? after : studioAfter)
+            ? [startAfter((index === 0 ? after : studioAfter)!)]
+            : []),
           limit(30),
         ),
         { includeMetadataChanges: true },
@@ -164,12 +183,23 @@ const subscribeOnline = (listener: () => void) => {
   };
 };
 const publicStores = { products: store("products"), posts: store("posts") };
-export function usePublicContent(kind: "products" | "posts") {
-  const store = publicStores[kind];
+export function usePublicContent(
+  kind: "products" | "posts",
+  after?: string,
+  studioAfter?: string,
+) {
+  const currentStore = useMemo(
+    () =>
+      kind === "posts" && (after || studioAfter)
+        ? store(kind, after, studioAfter)
+        : publicStores[kind],
+    [kind, after, studioAfter],
+  );
+  const selectedStore = currentStore;
   const state = useSyncExternalStore(
-    store.subscribe,
-    store.snapshot,
-    store.snapshot,
+    selectedStore.subscribe,
+    selectedStore.snapshot,
+    selectedStore.snapshot,
   );
   const online = useSyncExternalStore(
     subscribeOnline,
@@ -183,7 +213,7 @@ export function usePublicContent(kind: "products" | "posts") {
     error: online
       ? state.error
       : "Bạn đang ngoại tuyến. Nội dung chưa được cập nhật.",
-    retry: store.retry,
+    retry: selectedStore.retry,
   };
 }
 

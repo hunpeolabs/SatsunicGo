@@ -6,7 +6,7 @@ import {
   CrmIcon,
   CrmReference,
   CrmState,
-} from "../crm/CrmPresentation";
+} from "../commerce-admin/CrmPresentation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { callService } from "../../shared/firebase";

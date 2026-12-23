@@ -7,7 +7,7 @@ import {
   CrmIcon,
   CrmReference,
   CrmState,
-} from "../crm/CrmPresentation";
+} from "../commerce-admin/CrmPresentation";
 import { OperationsDetails } from "./OperationsDetails";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { callService, sendCommand } from "../../shared/firebase";
@@ -329,7 +329,38 @@ export function Workbench({
                 chưa phải cam kết giao
               </p>
             )}
-            {selected.purchaseKind === "catalog" && (
+            {showMoney && selected.orderPricing && (
+              <section>
+                <h3>Chi phí mua hộ</h3>
+                <p>
+                  Tiền hàng{" "}
+                  {selected.orderPricing.goodsVnd.toLocaleString("vi-VN")} ₫ ·
+                  Phí mua hộ{" "}
+                  {selected.orderPricing.serviceFeeVnd.toLocaleString("vi-VN")}{" "}
+                  ₫ · Phí gửi{" "}
+                  {selected.orderPricing.shippingVnd.toLocaleString("vi-VN")} ₫
+                  ({selected.orderPricing.weightLb.toLocaleString("vi-VN")} lb)
+                </p>
+                <p>
+                  <strong>
+                    Tổng khi đặt{" "}
+                    {selected.orderPricing.totalVnd.toLocaleString("vi-VN")} ₫
+                  </strong>{" "}
+                  ·{" "}
+                  {selected.paymentStatus === "paid"
+                    ? "Đã xác nhận chuyển khoản"
+                    : "Chờ thanh toán"}
+                </p>
+                {selected.finalTotal !== undefined &&
+                  selected.finalTotal !== selected.orderPricing.totalVnd && (
+                    <p>
+                      Tổng sau điều chỉnh:{" "}
+                      {selected.finalTotal.toLocaleString("vi-VN")} ₫
+                    </p>
+                  )}
+              </section>
+            )}
+            {selected.purchaseKind === "catalog" && !selected.orderPricing && (
               <p>
                 Sản phẩm niêm yết · tổng trọn gói:{" "}
                 {selected.finalTotal?.toLocaleString("vi-VN")} ₫ · thanh toán
@@ -494,6 +525,7 @@ export function ActionForm({
         (order.purchaseKind !== "catalog" ||
           !["issueQuote", "finalize"].includes(a)) &&
         (!order.upfront || a !== "issueQuote") &&
+        (!order.orderPricing || a !== "finalize") &&
         (!order.checkoutId || !["verifyTransfer"].includes(a)),
     )
     .filter(

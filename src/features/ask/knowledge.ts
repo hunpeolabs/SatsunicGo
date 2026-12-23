@@ -101,8 +101,8 @@ export function buildAnswer(
         : "Payment depends on your order type",
       paragraphs: [
         vi
-          ? "Sản phẩm niêm yết thanh toán toàn bộ theo giá trọn gói. Với sản phẩm ngoài danh mục, anh/chị chấp nhận báo giá trước khi thanh toán đợt một; mức cọc hiện tại là 50% tổng báo giá. Đợt hai tính theo tổng cuối đã duyệt trừ tiền thu ròng."
-          : "Listed products use one full payment at the listed total. Custom requests require a valid accepted quote and two installments: a 50% deposit, then the approved final total minus net confirmed payments.",
+          ? "Sản phẩm niêm yết thanh toán toàn bộ theo giá trọn gói. Với yêu cầu mua hộ mới, anh/chị nhập giá tham khảo và thanh toán toàn bộ số tiền hiển thị khi kiểm tra giỏ. Nhân viên mua hộ sau khi tiền được xác nhận; thay đổi sản phẩm hoặc chi phí cần anh/chị đồng ý trước. Đơn đã có được xử lý theo thông tin thanh toán của chính đơn đó."
+          : "Listed products use one full payment at the listed total. For new custom requests, enter researched prices and pay the displayed checkout amount in full. Staff purchase after payment is confirmed; product or cost changes require your approval. Existing orders follow their own recorded payment details.",
       ],
       bullets: [],
       sourceIds: ["fees"],
@@ -116,8 +116,8 @@ export function buildAnswer(
         : "You can request an item without a link",
       paragraphs: [
         vi
-          ? "Nếu sản phẩm chưa có trong danh mục, gửi tên sản phẩm, số lượng, mẫu và quốc gia nguồn để nhân viên xem xét, báo giá. Sản phẩm niêm yết được chọn mua và thanh toán toàn bộ ngay trong danh mục."
-          : "For a product outside the catalog, provide its name, quantity, variant and source country for staff review and quotation. Listed products can be selected and paid in full from the catalog.",
+          ? "Nếu sản phẩm chưa có trong danh mục, nhập tên sản phẩm, số lượng, mẫu, quốc gia nguồn và giá tham khảo trong biểu mẫu mua hộ. Kiểm tra từng món rồi thêm vào giỏ. Sản phẩm niêm yết dùng giá trọn gói; giỏ hàng thanh toán toàn bộ số tiền hiển thị."
+          : "For a product outside the catalog, enter its name, quantity, variant, source country and researched price in the request form. Review each item before adding to cart. Listed products use an all-inclusive price; pay the displayed checkout amount in full.",
       ],
       bullets: [],
       sourceIds: ["request"],
@@ -128,8 +128,8 @@ export function buildAnswer(
     title: vi ? "Từ yêu cầu đến nhận hàng" : "From request to delivery",
     paragraphs: [
       vi
-        ? "Sản phẩm niêm yết: chọn mua → thanh toán toàn bộ → nhân viên mua hộ → đóng gói và giao hàng. Sản phẩm ngoài danh mục: gửi yêu cầu → xem xét, báo giá → thanh toán đợt một → mua hộ → chốt tổng cuối → thanh toán đợt hai → giao hàng."
-        : "Listed products: select → pay in full → staff purchase → pack and deliver. Products outside the catalog: request → staff review and quotation → first installment → purchase → approved final total → second installment → delivery.",
+        ? "Chọn sản phẩm niêm yết hoặc nhập món cần mua hộ cùng giá tham khảo → kiểm tra giỏ và thông tin nhận hàng → thanh toán toàn bộ số tiền hiển thị → nhân viên mua hộ sau khi tiền được xác nhận → đóng gói và giao hàng. Thay đổi sản phẩm hoặc chi phí cần anh/chị đồng ý trước."
+        : "Select a listed product or enter a custom item with its researched price → review cart and delivery details → pay the displayed amount in full → staff purchase after payment confirmation → pack and deliver. Product or cost changes require your approval.",
     ],
     bullets: [],
     sourceIds: ["workflow"],

@@ -23,10 +23,10 @@ writeFileSync(
 );
 
 // Paint a self-contained waiting state before assets arrive. Keep the readable
-// overview for browsers without JavaScript, rather than flashing it before React.
+// overview in raw HTML while the fixed waiting state covers it until React mounts.
 const html = readFileSync("dist/index.html", "utf8");
 const overview =
-  '<header><a href="/">SatsunicGo</a></header><main><h1>Bạn chọn món. SatsunicGo lo phần còn lại.</h1><p>Chọn sản phẩm đã niêm yết và thanh toán toàn bộ để nhân viên mua hộ.</p><p>Món chưa được niêm yết: gửi tên hoặc link để được xem xét, nhận báo giá rồi thanh toán thành hai đợt.</p><a href="/products">Chọn sản phẩm</a><a href="/request">Gửi yêu cầu mua hộ</a><a href="/fees">Xem biểu phí</a><a href="/how-it-works">Cách hoạt động</a><p>Tra cứu tiến độ đơn hàng và cước gửi Mỹ ↔ Việt Nam trong Hỏi SatsunicGo. Tổng phí vận chuyển cần được xác nhận trước khi gửi.</p></main>';
+  '<header><a href="/">SatsunicGo</a></header><main><h1>Bạn chọn món. SatsunicGo lo phần còn lại.</h1><p>Chọn sản phẩm đã niêm yết và thanh toán toàn bộ để nhân viên mua hộ.</p><p>Món chưa được niêm yết: nhập sản phẩm và giá tham khảo, kiểm tra giỏ rồi thanh toán toàn bộ số tiền hiển thị. Nhân viên mua hộ sau khi tiền được xác nhận; thay đổi sản phẩm hoặc chi phí cần bạn đồng ý trước.</p><a href="/products">Chọn sản phẩm</a> · <a href="/request">Gửi yêu cầu mua hộ</a> · <a href="/fees">Xem biểu phí</a> · <a href="/how-it-works">Cách hoạt động</a><p>Tra cứu tiến độ đơn hàng và cước gửi Mỹ → Việt Nam trong Hỏi SatsunicGo. Tổng phí vận chuyển cần được xác nhận trước khi gửi.</p></main>';
 if (!html.includes('<div id="root"></div>'))
   throw Error("Unexpected SPA root; no prerender written");
 const bootStyles = `<style>
@@ -39,10 +39,36 @@ const bootStyles = `<style>
 @keyframes startup-slide{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
 @media(prefers-reduced-motion:reduce){#startup .startup-bar span{animation:none;transform:translateX(75%)}}
 </style>`;
-const startup = `<div id="startup"><div class="startup-bar" aria-hidden="true"><span></span></div><p role="status" aria-live="polite">Đang tải trang…</p><a href="">Tải lại</a></div><noscript><style>#startup{display:none}</style>${overview}</noscript>`;
+const startup = `<div id="startup"><div class="startup-bar" aria-hidden="true"><span></span></div><p role="status" aria-live="polite">Đang tải trang…</p><a href="">Tải lại</a></div><div class="startupOverview">${overview}</div><noscript><style>#startup{display:none}</style></noscript>`;
 writeFileSync(
   "dist/index.html",
   html
     .replace("</head>", `${bootStyles}</head>`)
     .replace('<div id="root"></div>', `<div id="root">${startup}</div>`),
 );
+
+// A dedicated shell prevents homepage signals leaking into private/unknown routes.
+const shell = readFileSync("dist/index.html", "utf8")
+  .replace(/<link rel="canonical"[^>]*>/g, "")
+  .replace(/<meta property="og:[^"]+"[^>]*>/g, "")
+  .replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, "")
+  .replace(
+    '<meta name="robots" content="index,follow"',
+    '<meta name="robots" content="noindex,follow"',
+  )
+  .replace(/<title>[\s\S]*?<\/title>/, "<title>SatsunicGo</title>")
+  .replace(
+    /<meta name="description"[^>]*>/,
+    '<meta name="description" content="Mở SatsunicGo để xem nội dung và sử dụng tài khoản của bạn.">',
+  )
+  .replace(
+    overview,
+    '<main><h1>SatsunicGo</h1><p>Bật JavaScript để xem trang này.</p><a href="/">Về trang chủ</a></main>',
+  );
+if (
+  !shell.includes('content="noindex,follow"') ||
+  shell.includes('rel="canonical"') ||
+  shell.includes("application/ld+json")
+)
+  throw Error("Unsafe fallback shell");
+writeFileSync("dist/shell.html", shell);

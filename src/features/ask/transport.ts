@@ -4,6 +4,7 @@ import {
   type AskStreamEvent,
 } from "../../../packages/domain/ask-stream";
 import type { AskAnswer } from "./knowledge";
+import { runWithRiskRecovery } from "../../shared/risk-client";
 
 type StreamResult = { stream: AsyncIterable<unknown>; data: Promise<unknown> };
 function cancellable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -90,7 +91,7 @@ export async function askService(
   signal: AbortSignal,
   onEvent: (event: AskStreamEvent) => void,
 ): Promise<AskAnswer> {
-  const [{ functions }, { httpsCallable }] = await Promise.all([
+  const [{ functions, auth }, { httpsCallable }] = await Promise.all([
     import("../../shared/firebase"),
     import("firebase/functions"),
   ]);
@@ -98,6 +99,14 @@ export async function askService(
   if (!functions || !navigator.onLine) throw Error("ASK_UNAVAILABLE");
   const callable = httpsCallable<unknown, unknown, unknown>(functions, "ask");
   // SDK supports streaming; ordinary server responses remain valid through data.
-  const result = await callable.stream(data, { signal });
-  return consumeAskStream(result, onEvent, signal);
+  const uid = auth?.currentUser?.uid, path = location.pathname;
+  return runWithRiskRecovery({ name: "ask", payload: data, signal,
+    stillCurrent: () => auth?.currentUser?.uid === uid && location.pathname === path,
+    execute: async transport => {
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+      const result = await callable.stream(transport, { signal: deadline });
+      return consumeAskStream(result, onEvent, deadline);
+    },
+    verify: async transport => (await httpsCallable<{ attemptId: string; token: string }, { grantId: string }>(functions, "riskChallenge", { timeout: 20000 })(transport)).data,
+  });
 }

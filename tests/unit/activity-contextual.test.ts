@@ -3,7 +3,7 @@ import {
   activityLabel,
   outboxDecision,
   outboxRejection,
-} from "../../src/features/crm/Activity";
+} from "../../src/features/commerce-admin/Activity";
 const unknown = {
   id: "job-a",
   action: "invoiceIssued",

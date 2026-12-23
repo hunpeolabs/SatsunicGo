@@ -20,10 +20,32 @@ service cloud.firestore {
   match /orderRecipients/{id} { allow read: if owner(); allow write: if false; }
   match /addresses/{id} { allow read: if owner(); allow write: if false; }
   match /supportTickets/{id} { allow read: if owner(); allow write: if false; match /messages/{event} { allow read: if unlocked() && get(/databases/$(database)/documents/supportTickets/$(id)).data.ownerId == request.auth.uid; } }
+  match /staffInvitations/{id} { allow read, write: if false; }
+  match /staffInvitationMailJobs/{id} { allow read, write: if false; }
   match /staffAccess/{uid} { allow get: if unlocked() && request.auth.uid == uid; allow write: if false; }
   match /users/{uid} { allow get: if signed() && request.auth.uid == uid; allow write: if false; }
   match /carts/{uid} { allow get: if unlocked() && request.auth.uid == uid && (!exists(/databases/$(database)/documents/staffAccess/$(request.auth.uid)) || get(/databases/$(database)/documents/staffAccess/$(request.auth.uid)).data.get('locked', false) == false); allow list, write: if false; }
   match /{collection}/{id} { allow read: if collection in ['products','posts','blogPublished','membershipPlans'] && resource.data.status == 'published'; allow write: if false; }
+  // Commerce records are callable-only; no direct client read or write.
+  match /commerceSkus/{id} { allow read, write: if false; }
+  match /commerceLocations/{id} { allow read, write: if false; }
+  match /commerceStockBalances/{id} { allow read, write: if false; }
+  match /commerceStockMovements/{id} { allow read, write: if false; }
+  match /commerceLots/{id} { allow read, write: if false; }
+  match /commerceBillsOfMaterials/{id} { allow read, write: if false; }
+  match /commerceSuppliers/{id} { allow read, write: if false; }
+  match /commerceMaterials/{id} { allow read, write: if false; }
+  match /commercePurchaseOrders/{id} { allow read, write: if false; }
+  match /commerceTransfers/{id} { allow read, write: if false; }
+  match /commerceStockCounts/{id} { allow read, write: if false; }
+  match /commerceContacts/{id} { allow read, write: if false; }
+  match /commerceStockSales/{id} { allow read, write: if false; }
+  match /commerceStockReservations/{id} { allow read, write: if false; }
+  match /commerceStockReturns/{id} { allow read, write: if false; }
+  match /commerceSettings/{id} { allow read, write: if false; }
+  match /riskAttempts/{id} { allow read, write: if false; }
+  match /riskGrants/{id} { allow read, write: if false; }
+  match /riskQuotas/{id} { allow read, write: if false; }
   match /{document=**} { allow read, write: if false; }
  }
 }

@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import type { ReactNode } from "react";
 import { LoadingBar } from "../../shared/Loading";
 import "./crm-access-screen.css";
 
@@ -11,6 +12,8 @@ export function CrmAccessScreen({
   signIn,
   signOut,
   retry,
+  customerTitle,
+  children,
 }: {
   state?: AccessState;
   busy?: boolean;
@@ -19,33 +22,38 @@ export function CrmAccessScreen({
   signIn?: () => void;
   signOut?: () => void;
   retry?: () => void;
+  customerTitle?: string;
+  children?: ReactNode;
 }) {
+  const customer = Boolean(customerTitle);
   const waiting = state === "checking" || state === "restoring";
   const title =
     state === "denied"
       ? "Chưa có quyền CRM"
       : state === "error"
         ? "Chưa thể mở CRM"
-        : "Không gian làm việc";
+        : customerTitle || "Không gian làm việc";
   const description =
     state === "denied"
       ? "Liên hệ chủ doanh nghiệp để được cấp quyền nhân viên."
       : state === "error"
         ? "Chưa kiểm tra được quyền truy cập. Thử lại để tiếp tục."
-        : "Đăng nhập bằng tài khoản nhân viên để vào CRM.";
+        : customer
+          ? "Dùng tài khoản Google để tiếp tục với SatsunicGo."
+          : "Đăng nhập bằng tài khoản nhân viên để vào CRM.";
   return (
-    <section className="crmAccess097" aria-label="Truy cập CRM">
+    <section className="crmAccess097" data-customer={customer} aria-label={customer ? "Đăng nhập tài khoản" : "Truy cập CRM"}>
       <div className="entry">
-        <div className="brand" aria-label="SatsunicGo CRM">
+        {!customer && <div className="brand" aria-label="SatsunicGo CRM">
           <div className="wordmark">
             Satsunic<span className="go">Go</span>
             <span className="crm">CRM</span>
           </div>
-        </div>
+        </div>}
         <div className="card">
           <div className="card-body">
             <div className="card-heading">
-              <div className="mark" aria-hidden="true">
+              {!customer && <div className="mark" aria-hidden="true">
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
@@ -58,7 +66,7 @@ export function CrmAccessScreen({
                   <rect x="3" y="14" width="7" height="7" rx="1.8" />
                   <path d="M14 17.5h7m-3.5-3.5v7" />
                 </svg>
-              </div>
+              </div>}
               <h1>{title}</h1>
             </div>
             <p className="description">{description}</p>
@@ -96,7 +104,7 @@ export function CrmAccessScreen({
                     />
                   </svg>
                   <span>
-                    {busy ? "Đang mở đăng nhập…" : "Tiếp tục với Google"}
+                    {busy ? "Đang đăng nhập…" : customer ? "Đăng nhập với Google" : "Tiếp tục với Google"}
                   </span>
                 </button>
                 {mfa && (
@@ -104,7 +112,7 @@ export function CrmAccessScreen({
                     Nhập mã xác thực để hoàn tất đăng nhập.
                   </p>
                 )}
-                <p className="access">Dành cho tài khoản được cấp quyền</p>
+                {!customer && <p className="access">Dành cho tài khoản được cấp quyền</p>}
               </>
             ) : (
               <div className="entry-actions">
@@ -138,11 +146,12 @@ export function CrmAccessScreen({
             )}
           </div>
           <div className="customer">
-            <Link to="/account">
-              Tài khoản khách hàng <span aria-hidden="true">→</span>
+            <Link to={customer ? "/crm" : "/account"}>
+              {customer ? "Đăng nhập nhân viên" : "Tài khoản khách hàng"} <span aria-hidden="true">→</span>
             </Link>
           </div>
         </div>
+        {children}
         <div className="footer">
           <Link to="/">← Về website</Link>
         </div>

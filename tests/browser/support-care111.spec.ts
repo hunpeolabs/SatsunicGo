@@ -7,7 +7,7 @@ declare global {
 async function fixture(page: Page, surface: string) {
   const entry = await (await page.request.get("/src/app/main.tsx")).text();
   const source = await (
-    await page.request.get("/src/features/crm/Customers.tsx")
+    await page.request.get("/src/features/commerce-admin/Customers.tsx")
   ).text();
   const react = source.match(/from "([^" ]*\/react\.js[^" ]*)"/)![1];
   const router = source.match(/from "([^" ]*react-router-dom[^" ]*)"/)![1];
@@ -21,7 +21,7 @@ async function fixture(page: Page, surface: string) {
   await page.route("**/support111-fixture*", (r) =>
     r.fulfill({
       contentType: "text/html",
-      body: `<div id="root"></div><script type="module">import '/src/styles/global.css';import '/src/features/crm/Workspace.css';import '/src/features/crm/crm-ux028.css';import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;import React from '${react}';import ReactDOM from '${root}';import {BrowserRouter} from '${router}';const {StaffSupport}=await import('/src/features/support/Thread.tsx');const {Customers}=await import('/src/features/crm/Customers.tsx');ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(BrowserRouter,null,React.createElement('div',{className:'workspaceShell'},React.createElement('aside',{className:'workspaceSidebar'}),React.createElement('div',{className:'workspaceMain'},React.createElement('div',{className:'workspaceContent'},React.createElement(${surface === "support" ? "StaffSupport" : "Customers"},${surface === "support" ? "{}" : "{followUps:true,uid:'synthetic111'}"}))))));</script>`,
+      body: `<div id="root"></div><script type="module">import '/src/styles/global.css';import '/src/features/commerce-admin/integrated-workspace.css';import '/src/features/commerce-admin/integrated-workbench.css';import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;import React from '${react}';import ReactDOM from '${root}';import {BrowserRouter} from '${router}';const {StaffSupport}=await import('/src/features/support/Thread.tsx');const {Customers}=await import('/src/features/commerce-admin/Customers.tsx');ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(BrowserRouter,null,React.createElement('div',{className:'workspaceShell'},React.createElement('aside',{className:'workspaceSidebar'}),React.createElement('div',{className:'workspaceMain'},React.createElement('div',{className:'workspaceContent'},React.createElement(${surface === "support" ? "StaffSupport" : "Customers"},${surface === "support" ? "{}" : "{followUps:true,uid:'synthetic111'}"}))))));</script>`,
     }),
   );
   await page.goto("/support111-fixture");

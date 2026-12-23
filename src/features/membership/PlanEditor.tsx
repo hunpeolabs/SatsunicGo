@@ -3,7 +3,7 @@ import { StepForm, StepStage } from "../../shared/StepForm";
 import { PageTabs } from "../../shared/PageTabs";
 import "../settings/admin-workbench096.css";
 import "./membership-editor.css";
-import { CrmIcon, CrmReference, CrmState } from "../crm/CrmPresentation";
+import { CrmIcon, CrmReference, CrmState } from "../commerce-admin/CrmPresentation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ReminderSettings } from "./ReminderSettings";
 import { callService } from "../../shared/firebase";

@@ -8,7 +8,7 @@ import {
   CrmIcon,
   CrmState,
   CrmReference,
-} from "../crm/CrmPresentation";
+} from "../commerce-admin/CrmPresentation";
 import { notify } from "../../shared/feedback";
 import { useEffect, useState, useRef, type FormEvent } from "react";
 import { callService } from "../../shared/firebase";
@@ -65,6 +65,7 @@ export function ContentEditor() {
   const [rows, setRows] = useState<ContentRow[]>([]),
     [current, setCurrent] = useState<ContentRow | null>(null),
     [mediaId, setMediaId] = useState(""),
+    [galleryMediaIds, setGalleryMediaIds] = useState<string[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(false),
@@ -171,6 +172,7 @@ export function ContentEditor() {
   ]);
   useEffect(() => {
     setMediaId(current?.mediaId ?? "");
+    setGalleryMediaIds(current?.galleryMediaIds ?? []);
   }, [current]);
   useEffect(() => {
     if (!dirty) return;
@@ -285,6 +287,9 @@ export function ContentEditor() {
           .filter(Boolean),
         featured: f.get("featured") === "on",
         featuredOrder: Number(f.get("featuredOrder") || 9999),
+        ...(f.get("weightLb") ? { weightLb: Number(f.get("weightLb")) } : {}),
+        ingredients: String(f.get("ingredients") ?? "").trim(),
+        galleryMediaIds,
         manufacturingOrigin: String(f.get("manufacturingOrigin") ?? "").trim(),
         brand: String(f.get("brand") ?? "").trim(),
         productSummary: String(f.get("productSummary") ?? "").trim(),
@@ -336,6 +341,7 @@ export function ContentEditor() {
       setDirty(false);
       form.reset();
       setMediaId("");
+      setGalleryMediaIds([]);
       await load();
     } catch (e) {
       if (saves.current.current(saveRevision)) setError((e as Error).message);
@@ -475,7 +481,7 @@ export function ContentEditor() {
                     <th>Danh mục</th>
                     <>
                       <th>Giá tham khảo</th>
-                      <th>Giá trọn gói</th>
+                      <th>Giá sản phẩm</th>
                     </>
                     <th>Trạng thái</th>
                   </tr>
@@ -524,7 +530,7 @@ export function ContentEditor() {
                             ? "Chưa có giá"
                             : `${row.referencePrice.toLocaleString("vi-VN")} ₫`}
                         </td>
-                        <td data-label="Giá trọn gói">
+                        <td data-label="Giá sản phẩm">
                           {row.listedPrice === undefined
                             ? "Chưa niêm yết"
                             : `${row.listedPrice.toLocaleString("vi-VN")} ₫`}
@@ -858,8 +864,11 @@ export function ContentEditor() {
                     defaultValue={current?.market ?? "US"}
                   >
                     <option value="US">Mỹ</option>
-                    <option value="JP">Nhật Bản</option>
-                    <option value="KR">Hàn Quốc</option>
+                    {current?.market && current.market !== "US" && (
+                      <option value={current.market}>
+                        Thị trường cũ · ngừng mua hộ
+                      </option>
+                    )}
                   </select>
                 </label>
                 <label>
@@ -890,9 +899,21 @@ export function ContentEditor() {
                     defaultValue={current?.listedPrice}
                   />
                   <small>
-                    Bao gồm toàn bộ phí mua hộ và giao hàng. Không thu thêm đợt
-                    hai.
+                    Giá mỗi sản phẩm bằng VND. Phí mua hộ và vận chuyển tính ở
+                    giỏ hàng.
                   </small>
+                </label>
+                <label>
+                  <span className="formLabelText">Cân nặng mỗi sản phẩm (lb) {orderable && <span className="requiredMark" aria-hidden="true">*</span>}</span>
+                  <input
+                    name="weightLb"
+                    type="number"
+                    min="0.001"
+                    max="1000"
+                    step="0.001"
+                    defaultValue={current?.weightLb}
+                    required={orderable}
+                  />
                 </label>
                 <label>
                   <span className="formLabelText">
@@ -968,6 +989,31 @@ export function ContentEditor() {
             <div data-step-stage="2" hidden={step !== 2}>
               <h3 className="crmSectionHeading">Ảnh sản phẩm</h3>
               <MediaUpload onUploaded={setMediaId} />
+              <h3>Ảnh bổ sung</h3>
+              {galleryMediaIds.map((id, i) => (
+                <p key={id}>
+                  Ảnh {i + 1} · <CrmReference value={id} label="Ảnh đã lưu" />{" "}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setGalleryMediaIds((old) =>
+                        old.filter((value) => value !== id),
+                      )
+                    }
+                  >
+                    Xóa ảnh
+                  </button>
+                </p>
+              ))}
+              {galleryMediaIds.length < 8 && (
+                <MediaUpload
+                  onUploaded={(id) =>
+                    setGalleryMediaIds((old) =>
+                      old.includes(id) ? old : [...old, id].slice(0, 8),
+                    )
+                  }
+                />
+              )}
               {mediaId && (
                 <p>
                   <CrmReference label="Ảnh đã lưu" value={mediaId} />. Lưu nội

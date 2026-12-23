@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, expect } from "vitest";
-import { WorkbenchComposer095 } from "../../src/features/crm/FinanceContent095";
+import { WorkbenchComposer095 } from "../../src/features/commerce-admin/FinanceContent095";
 
 describe("095 retained inline composer semantics", () => {
   it("keeps draft controls mounted when closed, and names the inline region", () => {

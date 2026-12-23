@@ -1,3 +1,7 @@
+import {
+  isPurchaseMarketActive,
+  purchaseUnavailableMessage,
+} from "../../packages/domain/service-availability";
 import { createHash, randomUUID } from "node:crypto";
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -8,6 +12,7 @@ import {
 } from "../../packages/domain/catalog-checkout";
 import { normalizeCustomerName } from "../../packages/domain/crm";
 import { requireVerifiedGoogle } from "./auth/guards";
+import { rejectLegacyRiskWrite } from "./security/risk-admission";
 
 const checkoutSchema = catalogSelectionSchema
   .extend({ operationId: z.string().uuid() })
@@ -49,6 +54,15 @@ export const catalogCheckout = onCall(
           throw new HttpsError("already-exists", "Mã đặt mua đã được sử dụng.");
         return previous.data()?.result;
       }
+      const manual = await tx.get(db.doc("settings/manualPurchase"));
+      if (manual.exists || process.env.FUNCTIONS_EMULATOR !== "true")
+        throw new HttpsError(
+          "failed-precondition",
+          "Thêm sản phẩm vào giỏ để tính phí và thanh toán chuyển khoản.",
+        );
+      await rejectLegacyRiskWrite(tx, "purchase_commit");
+      if (!isPurchaseMarketActive(product.data()?.market))
+        throw new HttpsError("failed-precondition", purchaseUnavailableMessage);
       let order;
       try {
         order = createCatalogOrder(product.data(), sWithoutOperation(s), {

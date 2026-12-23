@@ -1,11 +1,11 @@
 import { StepForm, StepStage } from "../../shared/StepForm";
-import { WorkbenchComposer095 } from "../crm/FinanceContent095";
+import { WorkbenchComposer095 } from "../commerce-admin/FinanceContent095";
 import {
   CrmIcon,
   CrmHeading,
   CrmState,
   CrmReference,
-} from "../crm/CrmPresentation";
+} from "../commerce-admin/CrmPresentation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { callService, sendCommand } from "../../shared/firebase";

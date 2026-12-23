@@ -1,6 +1,15 @@
-import { useEffect, useState } from "react";
+import {
+  isPurchaseMarketActive,
+  purchaseUnavailableMessage,
+} from "../../../packages/domain/service-availability";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { customCartTotal } from "../../../packages/domain/cart";
+import { convertFx } from "../../../packages/domain";
+import {
+  pricePurchase,
+  weightLbSchema,
+} from "../../../packages/domain/us-purchase";
+import { usePurchaseConfig } from "../../shared/purchase-config";
 import { catalogProductSchema } from "../../../packages/domain/catalog-checkout";
 import { LoadingState } from "../../shared/Loading";
 import { useCart } from "./cart-store";
@@ -9,10 +18,16 @@ import { CartIcon } from "./AddToCart";
 import "./cart.css";
 import "./purchase-checkout.css";
 import { PurchaseThumbnail, purchaseMediaSrc } from "./purchase-thumbnail";
+import { PurchaseSignIn } from "./purchase-sign-in";
 
 const money = (n: number) => `${n.toLocaleString("vi-VN")} ₫`;
 export function CartPage({ signIn }: { signIn: () => void }) {
   const navigate = useNavigate();
+  const {
+    config,
+    loading: configLoading,
+    retry: retryConfig,
+  } = usePurchaseConfig();
   const {
     cart,
     user,
@@ -25,6 +40,7 @@ export function CartPage({ signIn }: { signIn: () => void }) {
     guestItems,
     pending,
     change,
+    changeGuest,
     mergeGuest,
     resetGuest,
     refresh,
@@ -37,10 +53,43 @@ export function CartPage({ signIn }: { signIn: () => void }) {
     }),
     [reading, setReading] = useState(true),
     [retry, setRetry] = useState(0);
+  const automaticTransfer = useRef("");
+  const hasGuestItems = Boolean(user && guestItems.length);
+  useEffect(() => {
+    if (!online) {
+      automaticTransfer.current = "";
+      return;
+    }
+    if (
+      !user ||
+      !hasGuestItems ||
+      loading ||
+      busy ||
+      pending ||
+      cached ||
+      cart.activeCheckoutId
+    )
+      return;
+    const signature = JSON.stringify([user.uid, guestItems]);
+    if (automaticTransfer.current === signature) return;
+    automaticTransfer.current = signature;
+    void mergeGuest();
+  }, [
+    user,
+    hasGuestItems,
+    guestItems,
+    loading,
+    busy,
+    pending,
+    cached,
+    online,
+    cart.activeCheckoutId,
+    mergeGuest,
+  ]);
   const ids = JSON.stringify(
     [
       ...new Set(
-        cart.items
+        [...cart.items, ...(user ? guestItems : [])]
           .filter((item) => item.kind !== "custom")
           .map((item) => item.productId),
       ),
@@ -64,7 +113,10 @@ export function CartPage({ signIn }: { signIn: () => void }) {
       live = false;
     };
   }, [ids, retry, online]);
-  const entries = cart.items.map((item) => {
+  const entries = [
+    ...cart.items.map((item) => ({ item, guest: false })),
+    ...(user ? guestItems.map((item) => ({ item, guest: true })) : []),
+  ].map(({ item, guest }) => {
     const product = item.custom
         ? {
             title: item.custom.name,
@@ -78,39 +130,81 @@ export function CartPage({ signIn }: { signIn: () => void }) {
         : products.rows[item.productId],
       p = catalogProductSchema.safeParse(product);
     const valid =
-      item.kind === "custom" ||
-      (p.success &&
-        (p.data.catalogOptions.length
-          ? p.data.catalogOptions.includes(item.variant)
-          : item.variant === ""));
+      isPurchaseMarketActive(product?.market) &&
+      (item.kind === "custom" ||
+        (p.success &&
+          (p.data.catalogOptions.length
+            ? p.data.catalogOptions.includes(item.variant)
+            : item.variant === "")));
     return {
       item,
+      guest,
       product,
-      valid,
+      valid:
+        valid &&
+        weightLbSchema.safeParse(
+          item.custom?.weightLb ?? (p.success ? p.data.weightLb : undefined),
+        ).success,
+      weightLb:
+        item.custom?.weightLb ?? (p.success ? p.data.weightLb : undefined),
       price: item.custom
-        ? customCartTotal(item) / item.quantity
+        ? (item.custom.unitPriceVnd ??
+          convertFx(
+            item.custom.unitSourceMinor,
+            config?.usdRateVnd ?? item.custom.fxNumerator,
+            config ? 100 : item.custom.fxDenominator,
+          ))
         : p.success
           ? p.data.listedPrice
           : null,
     };
   });
-  const quantity = cart.items.reduce((sum, item) => sum + item.quantity, 0);
-  const total = entries.every((e) => e.valid && e.price !== null)
-    ? entries.reduce(
-        (sum, e) =>
-          sum +
-          (e.item.custom
-            ? customCartTotal(e.item)
-            : e.price! * e.item.quantity),
-        0,
-      )
-    : null;
+  const summaryEntries = cart.activeCheckoutId
+    ? entries.filter((entry) => !entry.guest)
+    : entries;
+  const quantity = summaryEntries.reduce(
+    (sum, { item }) => sum + item.quantity,
+    0,
+  );
+  let pricing: ReturnType<typeof pricePurchase> | null = null;
+  if (
+    config &&
+    summaryEntries.length &&
+    summaryEntries.every((e) => e.valid && e.price !== null)
+  ) {
+    try {
+      pricing = pricePurchase(
+        summaryEntries.map((e) => ({
+          goodsVnd:
+            e.item.custom && e.item.custom.unitPriceVnd === undefined
+              ? convertFx(
+                  e.item.custom.unitSourceMinor * e.item.quantity,
+                  config.usdRateVnd,
+                  100,
+                )
+              : e.price! * e.item.quantity,
+          quantity: e.item.quantity,
+          weightLb: e.weightLb!,
+        })),
+        config,
+      );
+    } catch {
+      /* Invalid totals are blocked below. */
+    }
+  }
+  const total = pricing?.totalVnd ?? null;
+  const hasPausedItems = entries.some(
+    (entry) => entry.product && !isPurchaseMarketActive(entry.product.market),
+  );
   const canReview =
     online &&
+    Boolean(pricing) &&
+    config?.checkoutReady === true &&
     !reading &&
     !products.cached &&
     !pending &&
     !busy &&
+    !hasGuestItems &&
     cart.items.length > 0 &&
     entries.every((entry) => entry.valid) &&
     (!user || !cached);
@@ -120,6 +214,7 @@ export function CartPage({ signIn }: { signIn: () => void }) {
     pending ||
     Boolean(cart.activeCheckoutId) ||
     (!!user && (cached || !online));
+  const guestDisabled = loading || busy || pending;
   return (
     <section className="page cart107">
       <Link className="cartBack107" to="/products">
@@ -129,35 +224,15 @@ export function CartPage({ signIn }: { signIn: () => void }) {
         <h1>Giỏ hàng</h1>
       </div>
       {storageWarning && (
-        <div className="cartNotice107" role="status">
+        <div className="cartRecovery107" role="status">
           {storageWarning}
           <button type="button" onClick={resetGuest}>
             Xóa bản giỏ trên trình duyệt
           </button>
         </div>
       )}
-      {guestItems.length > 0 && user && (
-        <div className="cartNotice107">
-          <span>
-            Bạn còn {guestItems.length} mẫu sản phẩm trong giỏ trên trình duyệt.
-          </span>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => void mergeGuest()}
-          >
-            Gộp vào giỏ tài khoản
-          </button>
-        </div>
-      )}
-      {!online && (
-        <p className="cartNotice107" role="status">
-          Bạn đang ngoại tuyến. Giá chưa được kiểm tra lại. Kết nối để tiếp tục
-          đặt mua.
-        </p>
-      )}
-      {error && (
-        <div className="cartNotice107" role="alert">
+      {error && !hasGuestItems && (
+        <div className="cartRecovery107" role="alert">
           <span>{error}</span>
           {pending ? (
             <button
@@ -180,8 +255,8 @@ export function CartPage({ signIn }: { signIn: () => void }) {
           )}
         </div>
       )}
-      {pending && !error && (
-        <p role="status">
+      {pending && !busy && !error && !hasGuestItems && (
+        <p className="cartRecovery107" role="status">
           Có lần cập nhật chưa xác nhận.{" "}
           <button
             type="button"
@@ -193,15 +268,21 @@ export function CartPage({ signIn }: { signIn: () => void }) {
         </p>
       )}
       {loading ? (
-        <LoadingState>Đang tải giỏ hàng…</LoadingState>
-      ) : cart.items.length === 0 ? (
+        <LoadingState>Đang cập nhật giỏ hàng…</LoadingState>
+      ) : entries.length === 0 ? (
         <div className="cartEmpty107">
           <CartIcon />
-          <h2>{error ? "Chưa hiển thị được giỏ" : "Giỏ hàng đang trống"}</h2>
+          <h2>
+            {hasGuestItems || error
+              ? "Chưa hiển thị được giỏ"
+              : "Giỏ hàng đang trống"}
+          </h2>
           <p>
-            {error
-              ? "Tải lại để kiểm tra sản phẩm đã lưu trong tài khoản."
-              : "Chọn sản phẩm để bắt đầu mua hộ."}
+            {hasGuestItems
+              ? `${guestItems.length} mẫu sản phẩm đã chọn vẫn được giữ lại.`
+              : error
+                ? "Thử tải lại giỏ."
+                : "Chọn sản phẩm để bắt đầu mua hộ."}
           </p>
           <Link className="primary" to="/products">
             Xem sản phẩm
@@ -209,148 +290,155 @@ export function CartPage({ signIn }: { signIn: () => void }) {
         </div>
       ) : (
         <>
-          {products.error && (
-            <div className="cartNotice107" role="status">
-              <span>{products.error}</span>
-              <button
-                type="button"
-                disabled={reading || !online}
-                onClick={() => setRetry((n) => n + 1)}
-              >
-                Tải lại sản phẩm và giá
-              </button>
-            </div>
-          )}
           <div className="cartLayout107">
             <div>
-              {reading && (
-                <LoadingState overlay={false}>
-                  Đang kiểm tra sản phẩm và giá…
-                </LoadingState>
-              )}
               <ul className="cartItems107">
-                {entries.map(({ item, product, valid, price }) => (
-                  <li className="cartItem107" key={item.lineId}>
-                    <div className="cartImage107">
-                      {item.custom ? (
-                        <PurchaseThumbnail
-                          key={user?.uid}
-                          draftId={item.custom.draftId}
-                          itemIndex={item.custom.itemIndex}
-                        />
-                      ) : product?.mediaId ? (
-                        <img
-                          src={purchaseMediaSrc(product.mediaId)}
-                          alt={product.mediaAlt || product.title}
-                          loading="lazy"
-                          onError={(e) => {
-                            e.currentTarget.hidden = true;
-                          }}
-                        />
-                      ) : (
-                        <CartIcon />
-                      )}
-                    </div>
-                    <div className="cartItemBody107">
-                      <h2>
+                {entries.map(
+                  ({ item, product, valid, price, guest, weightLb }) => (
+                    <li
+                      className="cartItem107"
+                      key={`${guest ? "guest" : "account"}:${item.lineId}`}
+                    >
+                      <div className="cartImage107">
                         {item.custom ? (
-                          item.custom.name
-                        ) : product ? (
-                          <Link to={`/products/${product.slug}`}>
-                            {product.title}
-                          </Link>
+                          <PurchaseThumbnail
+                            key={user?.uid}
+                            draftId={item.custom.draftId}
+                            itemIndex={item.custom.itemIndex}
+                          />
+                        ) : product?.mediaId ? (
+                          <img
+                            src={purchaseMediaSrc(product.mediaId)}
+                            alt={product.mediaAlt || product.title}
+                            loading="lazy"
+                            onLoad={(e) => {
+                              e.currentTarget.hidden = false;
+                            }}
+                            onError={(e) => {
+                              e.currentTarget.hidden = true;
+                            }}
+                          />
                         ) : (
-                          "Sản phẩm chưa có thông tin"
+                          <CartIcon />
                         )}
-                      </h2>
-                      <p className="cartVariant107">
-                        {item.custom ? "Cần tìm mua · " : ""}
-                        {item.variant || "Mẫu mặc định"}
-                      </p>
-                      <p className="cartUnit107">
-                        {price === null
-                          ? "Chưa xác định giá"
-                          : item.custom
-                            ? "Giá bạn đã nhập và phí mua hộ tạm tính"
-                            : `${money(price)} / sản phẩm`}
-                      </p>
-                      {!valid && !reading && !products.cached && (
-                        <p className="cartUnavailable107" role="status">
-                          Sản phẩm hoặc mẫu này chưa mở đặt mua. Chọn lại trong
-                          danh mục.
-                        </p>
-                      )}
-                      <div className="cartItemActions107">
-                        <div className="cartQuantity107">
-                          <button
-                            type="button"
-                            aria-label={`Giảm số lượng ${product?.title ?? "sản phẩm"}`}
-                            disabled={disabled || item.quantity <= 1}
-                            onClick={() =>
-                              void change({
-                                action: "quantity",
-                                lineId: item.lineId,
-                                quantity: item.quantity - 1,
-                              })
-                            }
-                          >
-                            −
-                          </button>
-                          <output
-                            aria-label={`Số lượng ${product?.title ?? "sản phẩm"}`}
-                          >
-                            {item.quantity}
-                          </output>
-                          <button
-                            type="button"
-                            aria-label={`Tăng số lượng ${product?.title ?? "sản phẩm"}`}
-                            disabled={disabled || item.quantity >= 100}
-                            onClick={() =>
-                              void change({
-                                action: "quantity",
-                                lineId: item.lineId,
-                                quantity: item.quantity + 1,
-                              })
-                            }
-                          >
-                            +
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          className="cartRemove107"
-                          disabled={disabled}
-                          aria-label={`Xóa ${product?.title ?? "sản phẩm"} khỏi giỏ`}
-                          onClick={() =>
-                            void change({
-                              action: "remove",
-                              lineId: item.lineId,
-                            })
-                          }
-                        >
-                          Xóa
-                        </button>
-                        <strong>
-                          {price === null
-                            ? "Chưa xác định"
-                            : money(
-                                item.custom
-                                  ? customCartTotal(item)
-                                  : price * item.quantity,
-                              )}
-                        </strong>
                       </div>
-                    </div>
-                  </li>
-                ))}
+                      <div className="cartItemBody107">
+                        <h2>
+                          {item.custom ? (
+                            item.custom.name
+                          ) : product ? (
+                            <Link to={`/products/${product.slug}`}>
+                              {product.title}
+                            </Link>
+                          ) : (
+                            "Sản phẩm chưa có thông tin"
+                          )}
+                        </h2>
+                        <p className="cartVariant107">
+                          {item.custom ? "Cần tìm mua · " : ""}
+                          {item.variant || "Mẫu mặc định"}
+                        </p>
+                        <p className="cartUnit107">
+                          {price === null
+                            ? "Chưa xác định giá"
+                            : `${money(price)} / sản phẩm`}
+                          {weightLb
+                            ? ` · ${weightLb.toLocaleString("vi-VN")} lb / sản phẩm`
+                            : " · Chưa có cân nặng"}
+                        </p>
+                        {!valid && !reading && !products.cached && (
+                          <p className="cartUnavailable107" role="status">
+                            Chưa thể đặt mua sản phẩm hoặc mẫu này. Xóa món này
+                            hoặc chọn lại trong danh mục.
+                          </p>
+                        )}
+                        {guest && valid && !busy && (
+                          <p className="cartUnavailable107">
+                            Chưa lưu vào giỏ tài khoản.
+                          </p>
+                        )}
+                        <div className="cartItemActions107">
+                          <div className="cartQuantity107">
+                            <button
+                              type="button"
+                              aria-label={`Giảm số lượng ${product?.title ?? "sản phẩm"}`}
+                              disabled={
+                                (guest ? guestDisabled : disabled) ||
+                                item.quantity <= 1
+                              }
+                              onClick={() =>
+                                void (guest ? changeGuest : change)({
+                                  action: "quantity",
+                                  lineId: item.lineId,
+                                  quantity: item.quantity - 1,
+                                })
+                              }
+                            >
+                              −
+                            </button>
+                            <output
+                              aria-label={`Số lượng ${product?.title ?? "sản phẩm"}`}
+                            >
+                              {item.quantity}
+                            </output>
+                            <button
+                              type="button"
+                              aria-label={`Tăng số lượng ${product?.title ?? "sản phẩm"}`}
+                              disabled={
+                                (guest ? guestDisabled : disabled) ||
+                                item.quantity >= 100
+                              }
+                              onClick={() =>
+                                void (guest ? changeGuest : change)({
+                                  action: "quantity",
+                                  lineId: item.lineId,
+                                  quantity: item.quantity + 1,
+                                })
+                              }
+                            >
+                              +
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            className="cartRemove107"
+                            disabled={guest ? guestDisabled : disabled}
+                            aria-label={`Xóa ${product?.title ?? "sản phẩm"} khỏi giỏ`}
+                            onClick={() =>
+                              void (guest ? changeGuest : change)({
+                                action: "remove",
+                                lineId: item.lineId,
+                              })
+                            }
+                          >
+                            Xóa
+                          </button>
+                          <strong>
+                            {price === null
+                              ? "Chưa xác định"
+                              : money(
+                                  item.custom
+                                    ? price! * item.quantity
+                                    : price * item.quantity,
+                                )}
+                          </strong>
+                        </div>
+                      </div>
+                    </li>
+                  ),
+                )}
               </ul>
-              {user && (cached || busy) && (
-                <p className="cartSaved107" role="status">
-                  {busy
-                    ? "Đang lưu…"
-                    : "Giỏ chưa được cập nhật. Kết nối để tải lại."}
-                </p>
-              )}
+              {user &&
+                online &&
+                !hasGuestItems &&
+                !error &&
+                (cached || busy) && (
+                  <p className="cartSaved107" role="status">
+                    {busy
+                      ? "Đang lưu…"
+                      : "Giỏ chưa được cập nhật. Kết nối để tải lại."}
+                  </p>
+                )}
               <Link className="cartBack107" to="/products">
                 ← Tiếp tục chọn sản phẩm
               </Link>
@@ -358,15 +446,106 @@ export function CartPage({ signIn }: { signIn: () => void }) {
             <aside className="cartSummary107">
               <h2>Tóm tắt</h2>
               <div>
-                <span>Số lượng</span>
+                <span>
+                  {cart.activeCheckoutId ? "Đang chờ thanh toán" : "Số lượng"}
+                </span>
                 <span>{quantity} sản phẩm</span>
               </div>
+              {pricing && !cart.activeCheckoutId && (
+                <>
+                  <div>
+                    <span>Tiền sản phẩm</span>
+                    <strong>{money(pricing.goodsVnd)}</strong>
+                  </div>
+                  <div>
+                    <span>Phí mua hộ / đơn</span>
+                    <strong>{money(pricing.serviceFeeVnd)}</strong>
+                  </div>
+                  <div>
+                    <span>
+                      Phí gửi · {pricing.weightLb.toLocaleString("vi-VN")} lb ×{" "}
+                      {money(pricing.shippingPerLbVnd)}
+                    </span>
+                    <strong>{money(pricing.shippingVnd)}</strong>
+                  </div>
+                </>
+              )}
+              {!pricing && !cart.activeCheckoutId && (
+                <p role="status">
+                  {configLoading
+                    ? "Đang tải phí mua hộ…"
+                    : "Chưa tính được tổng đơn. Kiểm tra giá, cân nặng và cấu hình phí."}
+                  {!configLoading && !config && (
+                    <button type="button" onClick={retryConfig}>
+                      Tải lại phí
+                    </button>
+                  )}
+                </p>
+              )}
               <div className="cartTotal107">
-                <span>Tạm tính</span>
+                <span>
+                  {products.cached
+                    ? "Tạm tính · giá chưa cập nhật"
+                    : "Tổng thanh toán (100%)"}
+                </span>
                 <strong>
-                  {total === null ? "Chưa xác định" : money(total)}
+                  {cart.activeCheckoutId
+                    ? "Xem lượt thanh toán"
+                    : total === null
+                      ? "Chưa xác định"
+                      : money(total)}
                 </strong>
               </div>
+              {config && !config.checkoutReady && !cart.activeCheckoutId && (
+                <p role="status">
+                  Hệ thống đang chờ cập nhật tài khoản chuyển khoản.{" "}
+                  <Link to="/support">Liên hệ hỗ trợ</Link>
+                </p>
+              )}
+              {(hasGuestItems || reading || products.error || !online) && (
+                <p className="cartPriceState107" role="status">
+                  <span>
+                    {hasGuestItems && cart.activeCheckoutId
+                      ? "Hoàn tất thanh toán đang chờ để thêm các món đã chọn."
+                      : hasGuestItems && busy
+                        ? "Đang cập nhật giỏ hàng…"
+                        : !online
+                          ? "Kết nối mạng để tiếp tục đặt mua."
+                          : hasGuestItems
+                            ? error ||
+                              "Chưa lưu được các món đã chọn. Thử lại hoặc xóa món không cần mua."
+                            : reading
+                              ? "Đang cập nhật giá…"
+                              : products.error}
+                  </span>
+                  {online &&
+                    !busy &&
+                    !cart.activeCheckoutId &&
+                    (hasGuestItems || products.error) &&
+                    !reading && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          hasGuestItems
+                            ? void (cached
+                                ? refresh()
+                                : pending
+                                  ? retryPending()
+                                  : mergeGuest())
+                            : setRetry((n) => n + 1)
+                        }
+                      >
+                        Thử lại
+                      </button>
+                    )}
+                </p>
+              )}
+              {hasPausedItems && !cart.activeCheckoutId && (
+                <p role="status">
+                  {purchaseUnavailableMessage} Bỏ món thuộc thị trường tạm ngừng
+                  để tiếp tục; nội dung giỏ vẫn được giữ.
+                </p>
+              )}
               {user ? (
                 <button
                   type="button"
@@ -389,9 +568,7 @@ export function CartPage({ signIn }: { signIn: () => void }) {
                     : "Xem lại để đặt mua"}
                 </button>
               ) : (
-                <button type="button" className="primary" onClick={signIn}>
-                  Đăng nhập để đặt mua
-                </button>
+                <PurchaseSignIn signIn={signIn} />
               )}
             </aside>
           </div>

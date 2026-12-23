@@ -1,3 +1,4 @@
+import { isShippingDirectionActive } from "./service-availability";
 import { z } from "zod";
 
 const amount = z.number().int().nonnegative().max(100_000_000_000);
@@ -53,22 +54,28 @@ export const shippingRateConfigSchema = z
           .string()
           .url()
           .refine((v) => {
+            if (!URL.canParse(v)) return false;
             const u = new URL(v);
             return (
               u.protocol === "https:" &&
-              u.hostname === "www.vietcargo.vn" &&
+              u.hostname === "satsunicgo.web.app" &&
+              !u.port &&
               !u.username &&
               !u.password
             );
           }),
       )
-      .min(1)
       .max(2),
     conditions: z.array(z.string().trim().min(1).max(500)).min(1).max(20),
     rows: z.array(shippingRateRowSchema).min(1).max(160),
   })
   .strict()
   .superRefine((c, ctx) => {
+    if (/viet[ _-]?cargo/i.test(JSON.stringify(c)))
+      ctx.addIssue({
+        code: "custom",
+        message: "Dùng tên Satsunicgo trong nội dung bảng cước.",
+      });
     const ids = new Set<string>();
     for (const r of c.rows) {
       if (ids.has(r.id))
@@ -76,6 +83,43 @@ export const shippingRateConfigSchema = z
       ids.add(r.id);
     }
   });
+/** Read compatibility only. New writes must use shippingRateConfigSchema. */
+export const storedShippingRateConfigSchema = z.preprocess((value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const config = value as Record<string, unknown>;
+  const rename = (text: unknown) =>
+    typeof text === "string"
+      ? text.replace(/viet[ _-]?cargo/gi, "Satsunicgo")
+      : text;
+  // Remove only the two previously shipped reference URLs, never arbitrary URLs.
+  const oldSources = new Set([
+    "https://www.vietcargo.vn/bang-gia-gui-hang-tu-viet-nam-di-my/",
+    "https://www.vietcargo.vn/bang-gia-ship-hang-tu-my/",
+  ]);
+  return {
+    ...config,
+    sourceLabel: rename(config.sourceLabel),
+    sourceUrls:
+      Array.isArray(config.sourceUrls) && config.sourceUrls.length <= 2
+        ? config.sourceUrls.filter((url) => !oldSources.has(url))
+        : config.sourceUrls,
+    conditions: Array.isArray(config.conditions)
+      ? config.conditions.map(rename)
+      : config.conditions,
+    rows: Array.isArray(config.rows)
+      ? config.rows.map((row: unknown) => {
+          if (!row || typeof row !== "object" || Array.isArray(row)) return row;
+          const r = row as Record<string, unknown>;
+          return {
+            ...r,
+            label: rename(r.label),
+            priceDisplay: rename(r.priceDisplay),
+            clearance: rename(r.clearance),
+          };
+        })
+      : config.rows,
+  };
+}, shippingRateConfigSchema);
 export type ShippingRateConfig = z.infer<typeof shippingRateConfigSchema>;
 export type ShippingRateRow = z.infer<typeof shippingRateRowSchema>;
 export type ShippingRatesSnapshot = {
@@ -88,6 +132,24 @@ export type ShippingRatesPublicSnapshot = {
   config: ShippingRateConfig | null;
   origin: "reference" | "published" | "unavailable";
 };
+/** Public projection only; do not persist over the complete owner tariff. */
+export function activeShippingRates(
+  config: ShippingRateConfig,
+): ShippingRateConfig | null {
+  const normalized = storedShippingRateConfigSchema.parse(config);
+  const rows = normalized.rows.filter((row) =>
+    isShippingDirectionActive(row.direction),
+  );
+  if (!rows.length) return null;
+  return {
+    ...normalized,
+    sourceLabel: "Satsunicgo · Mỹ → Việt Nam",
+    conditions: normalized.conditions.filter(
+      (text) => !/Việt Nam\s*→\s*Mỹ/u.test(text),
+    ),
+    rows,
+  };
+}
 export const shippingQuoteInputSchema = z
   .object({
     direction: z.enum(["VN_US", "US_VN"]),
@@ -142,9 +204,6 @@ export function calculateShippingRate(
   };
 }
 
-const VN_SOURCE =
-  "https://www.vietcargo.vn/bang-gia-gui-hang-tu-viet-nam-di-my/";
-const US_SOURCE = "https://www.vietcargo.vn/bang-gia-ship-hang-tu-my/";
 const vnAmounts: Array<[number, number | null, number | null]> = [
   [1000, 1300000, 1549999],
   [1500, 1450000, 1699999],
@@ -314,10 +373,10 @@ const usRows: ShippingRateRow[] = (["texas_cali", "oregon"] as const).flatMap(
     }),
 );
 /** Local reference only: never persisted or represented as a published config implicitly. */
-export const vietCargoReferenceRates: ShippingRateConfig =
+export const satsunicgoReferenceRates: ShippingRateConfig =
   shippingRateConfigSchema.parse({
-    sourceLabel: "VietCargo · Việt Nam → Mỹ 10/2026; Mỹ → Việt Nam 01/02/2026",
-    sourceUrls: [VN_SOURCE, US_SOURCE],
+    sourceLabel: "Satsunicgo · Việt Nam → Mỹ 10/2026; Mỹ → Việt Nam 01/02/2026",
+    sourceUrls: [],
     conditions: [
       "Cước tham khảo; nhân viên xác nhận loại hàng, kích thước và điểm đến trước khi nhận gửi. Không phải tổng tiền thanh toán.",
       "Việt Nam → Mỹ: đúng mốc khối lượng công bố; 5,5 kg và các khoảng chưa có giá cần báo giá riêng. Thường 8–12 ngày; nhanh 6–8 ngày, không phải ngày đến của đơn.",

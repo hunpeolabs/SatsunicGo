@@ -8,17 +8,17 @@ import {
 import { TotpMultiFactorGenerator } from "firebase/auth";
 import { clearMfa, pendingMfa, subscribeMfa, verifyMfa } from "./mfa";
 import "./login-challenge.css";
-import { notify } from "../../shared/feedback";
-
-export function LoginChallenge({ onOpen }: { onOpen: () => void }) {
+export function LoginChallenge({ onOpen, onRetry }: { onOpen: () => void; onRetry?: () => void }) {
   const challenge = useSyncExternalStore(subscribeMfa, pendingMfa, () => null);
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const exit = useRef<HTMLButtonElement>(null);
   const sending = useRef<typeof challenge>(null);
   const [code, setCode] = useState("");
   const [factor, setFactor] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [expired, setExpired] = useState(false);
   const opened = useRef(onOpen);
   useEffect(() => {
     opened.current = onOpen;
@@ -31,6 +31,7 @@ export function LoginChallenge({ onOpen }: { onOpen: () => void }) {
     setCode("");
     setError("");
     setBusy(false);
+    setExpired(false);
     sending.current = null;
     setFactor(
       challenge.hints.find(
@@ -50,8 +51,11 @@ export function LoginChallenge({ onOpen }: { onOpen: () => void }) {
   useEffect(() => {
     // Focus after React has committed the enabled input, not in a frame that
     // can run while it is still disabled by the previous verification.
-    if (challenge && !busy && error) input.current?.focus();
-  }, [challenge, busy, error]);
+    if (challenge && !busy && error) {
+      if (expired) exit.current?.focus();
+      else input.current?.focus();
+    }
+  }, [challenge, busy, error, expired]);
   function cancel() {
     if (sending.current === challenge) return;
     setCode("");
@@ -63,6 +67,7 @@ export function LoginChallenge({ onOpen }: { onOpen: () => void }) {
     if (
       !challenge ||
       sending.current === challenge ||
+      expired ||
       !factor ||
       !/^[0-9]{6}$/.test(nextCode)
     )
@@ -76,24 +81,19 @@ export function LoginChallenge({ onOpen }: { onOpen: () => void }) {
       if (pendingMfa() === current) setCode("");
     } catch (failure) {
       if (pendingMfa() !== current) return;
-      const expired = [
+      const sessionExpired = [
         "auth/invalid-multi-factor-session",
         "auth/multi-factor-info-not-found",
         "auth/session-expired",
       ].includes((failure as { code?: string }).code ?? "");
+      setExpired(sessionExpired);
       setError(
-        expired
-          ? "Phiên đăng nhập đã hết hạn. Hủy rồi đăng nhập lại."
+        sessionExpired
+          ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
           : (failure as { code?: string }).code ===
               "auth/network-request-failed"
             ? "Chưa kết nối được. Kiểm tra mạng rồi thử lại."
             : "Mã chưa đúng hoặc đã hết hạn. Nhập mã mới để thử lại.",
-      );
-      notify(
-        expired
-          ? "Phiên xác thực đã hết hạn. Hủy rồi thử lại."
-          : "Mã chưa đúng hoặc chưa kết nối được. Thử lại.",
-        "error",
       );
       setCode("");
     } finally {
@@ -120,7 +120,7 @@ export function LoginChallenge({ onOpen }: { onOpen: () => void }) {
     >
       <form onSubmit={(event) => void submit(event)}>
         <h2 id="login-challenge-title">Xác nhận đăng nhập</h2>
-        <p id="login-challenge-description">Nhập 6 số từ ứng dụng xác thực.</p>
+        <p id="login-challenge-description">Mở ứng dụng xác thực và nhập mã 6 số.</p>
         {factors.length > 1 && (
           <label>
             Ứng dụng xác thực
@@ -131,7 +131,7 @@ export function LoginChallenge({ onOpen }: { onOpen: () => void }) {
                 setCode("");
                 setError("");
               }}
-              disabled={busy}
+              disabled={busy || expired}
             >
               {factors.map((hint, index) => (
                 <option key={hint.uid} value={hint.uid}>
@@ -164,7 +164,7 @@ export function LoginChallenge({ onOpen }: { onOpen: () => void }) {
               autoComplete="one-time-code"
               pattern="[0-9]{6}"
               required
-              disabled={busy}
+              disabled={busy || expired}
               aria-invalid={Boolean(error)}
               aria-describedby={error ? "login-challenge-error" : undefined}
               placeholder="000000"
@@ -186,16 +186,22 @@ export function LoginChallenge({ onOpen }: { onOpen: () => void }) {
           </p>
         )}
         <div className="loginChallengeActions">
-          <button type="button" disabled={busy} onClick={cancel}>
+          <button ref={exit} type="button" disabled={busy} onClick={cancel}>
             Hủy
           </button>
+          {expired && onRetry ? (
+            <button type="button" className="primary" disabled={busy} onClick={() => { cancel(); onRetry(); }}>
+              Đăng nhập lại
+            </button>
+          ) : (
           <button
             type="submit"
             className="primary"
-            disabled={busy || !factor || code.length !== 6}
+            disabled={busy || expired || !factor || code.length !== 6}
           >
             {busy ? "Đang xác nhận…" : "Tiếp tục"}
           </button>
+          )}
         </div>
       </form>
     </dialog>

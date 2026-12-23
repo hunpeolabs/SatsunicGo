@@ -9,7 +9,7 @@ import {
   CrmIcon,
   CrmState,
   CrmReference,
-} from "../crm/CrmPresentation";
+} from "../commerce-admin/CrmPresentation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   collection,
@@ -81,7 +81,7 @@ export function changeProposalInput(form: FormData, order: Order) {
     resolveHold: form.get("resolveHold") === "on",
     reason: String(form.get("reason") ?? ""),
     termsVersion:
-      order.catalogSnapshot?.termsVersion ?? order.quote?.termsVersion,
+      order.catalogSnapshot?.termsVersion ?? order.upfront?.termsVersion ?? order.quote?.termsVersion,
     lines,
     finalPayable: Number(form.get("total")),
     actualCosts: Number(form.get("costs")),

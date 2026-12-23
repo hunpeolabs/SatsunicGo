@@ -56,6 +56,10 @@ for (const mode of [
     const react = source.match(/from "([^" ]*\/react\.js[^" ]*)"/)![1],
       router = source.match(/from "([^" ]*react-router-dom[^" ]*)"/)![1],
       root = entry.match(/from "([^" ]*react-dom_client[^" ]*)"/)![1];
+    const purchaseEntry = await (
+      await page.request.get("/src/features/ask/usePurchaseEntry.ts")
+    ).text();
+    const cartModule = purchaseEntry.match(/from "([^" ]*cart-store[^" ]*)"/)![1];
     await page.route("**/src/shared/firebase.ts*", (r) =>
       r.fulfill({
         contentType: "text/javascript",
@@ -93,6 +97,7 @@ for (const mode of [
         contentType: "text/javascript",
         body: `export const doc=(_,kind,id)=>({kind,id}),collection=(_,kind)=>({kind}),query=x=>x,where=()=>null,limit=()=>null,orderBy=()=>null,documentId=()=>null,startAfter=()=>null;
         export const getDocs=async()=>({docs:[]});export const getDoc=async()=>({metadata:{fromCache:false},data:()=>undefined,exists:()=>false});
+        export const getDocFromServer=async()=>{throw Error('Unexpected cart server read in Ask web fixture')};
         window.qaConversation={ownerId:'qa-web-owner',version:0,updatedAt:Date.now(),turns:[],draft:{}};
         const listeners=new Set();const snapshot=()=>({metadata:{fromCache:false},data:()=>window.qaConversation});
         window.qaEmitConversation=patch=>{window.qaConversation={...window.qaConversation,...patch,updatedAt:Date.now()};for(const ok of listeners)ok(snapshot())};
@@ -120,7 +125,7 @@ for (const mode of [
     await page.route("**/qa-web-integration", (r) =>
       r.fulfill({
         contentType: "text/html",
-        body: `<meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module">import '/src/styles/global.css';import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;import React from '${react}';import ReactDOM from '${root}';import {BrowserRouter} from '${router}';const {Ask}=await import('/src/features/ask/Ask.tsx');ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(BrowserRouter,null,React.createElement(Ask)));</script>`,
+        body: `<meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module">import '/src/styles/global.css';import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;import React from '${react}';import ReactDOM from '${root}';import {BrowserRouter} from '${router}';const {Ask}=await import('/src/features/ask/Ask.tsx');const {CartProvider}=await import('${cartModule}');ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(BrowserRouter,null,React.createElement(CartProvider,{user:null,ready:true},React.createElement(Ask))));</script>`,
       }),
     );
     await page.goto("/qa-web-integration");

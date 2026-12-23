@@ -1,3 +1,7 @@
+import {
+  isShippingDirectionActive,
+  routeUnavailableMessage,
+} from "../../../packages/domain/service-availability";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -46,7 +50,7 @@ export function ShippingQuote({
   vi: boolean;
 }) {
   const [weight, setWeight] = useState(questionWeightKg(question));
-  const [service, setService] = useState<"standard" | "express" | "cargo">(
+  const [service] = useState<"standard" | "express" | "cargo">(
     direction === "US_VN"
       ? "cargo"
       : /(?:nhanh|express)/i.test(question)
@@ -57,6 +61,17 @@ export function ShippingQuote({
     "vietnam" | "texas_cali" | "oregon"
   >(direction === "VN_US" ? "vietnam" : "texas_cali");
   const [rowId, setRowId] = useState("");
+  if (!isShippingDirectionActive(direction))
+    return (
+      <p role="status">
+        {vi
+          ? routeUnavailableMessage
+          : "Shipping from Vietnam to the US is temporarily unavailable."}{" "}
+        <Link to="/fees">
+          {vi ? "Xem cước Mỹ → Việt Nam" : "View US → Vietnam rates"}
+        </Link>
+      </p>
+    );
   if (!snapshot.config)
     return (
       <p role="status">
@@ -88,15 +103,7 @@ export function ShippingQuote({
       className={styles.inlineForm}
       aria-label={vi ? "Tính cước trong chat" : "Shipping calculator in chat"}
     >
-      <h3>
-        {direction === "VN_US"
-          ? vi
-            ? "Việt Nam → Mỹ"
-            : "Vietnam → US"
-          : vi
-            ? "Mỹ → Việt Nam"
-            : "US → Vietnam"}
-      </h3>
+      <h3>{vi ? "Mỹ → Việt Nam" : "US → Vietnam"}</h3>
       <label>
         {vi ? "Khối lượng tính cước (kg)" : "Chargeable weight (kg)"}
         <input
@@ -108,49 +115,34 @@ export function ShippingQuote({
           onChange={(e) => setWeight(e.target.value)}
         />
       </label>
-      {direction === "VN_US" ? (
+      <>
         <label>
-          {vi ? "Dịch vụ" : "Service"}
+          {vi ? "Kho xuất gửi" : "Origin warehouse"}
           <select
-            value={service}
-            onChange={(e) =>
-              setService(e.target.value as "standard" | "express")
-            }
+            value={warehouse}
+            onChange={(e) => {
+              setWarehouse(e.target.value as "texas_cali" | "oregon");
+              setRowId("");
+            }}
           >
-            <option value="standard">{vi ? "Thông thường" : "Standard"}</option>
-            <option value="express">{vi ? "Nhanh" : "Express"}</option>
+            <option value="texas_cali">Texas / California</option>
+            <option value="oregon">Oregon</option>
           </select>
         </label>
-      ) : (
-        <>
-          <label>
-            {vi ? "Kho xuất gửi" : "Origin warehouse"}
-            <select
-              value={warehouse}
-              onChange={(e) => {
-                setWarehouse(e.target.value as "texas_cali" | "oregon");
-                setRowId("");
-              }}
-            >
-              <option value="texas_cali">Texas / California</option>
-              <option value="oregon">Oregon</option>
-            </select>
-          </label>
-          <label>
-            {vi ? "Loại hàng" : "Goods category"}
-            <select value={rowId} onChange={(e) => setRowId(e.target.value)}>
-              <option value="">
-                {vi ? "Chọn loại hàng" : "Choose goods category"}
+        <label>
+          {vi ? "Loại hàng" : "Goods category"}
+          <select value={rowId} onChange={(e) => setRowId(e.target.value)}>
+            <option value="">
+              {vi ? "Chọn loại hàng" : "Choose goods category"}
+            </option>
+            {available.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.label}
               </option>
-              {available.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </>
-      )}
+            ))}
+          </select>
+        </label>
+      </>
       <div aria-live="polite">
         {!quote ? (
           <p>

@@ -1,3 +1,7 @@
+import {
+  assertDemoResearch,
+  type DemoResearchAdmission,
+} from "./research-demo-admission";
 import { z } from "zod";
 import { redactChat } from "../../../packages/domain/ask-workflow";
 import {
@@ -54,11 +58,16 @@ export async function geminiResearch(
     uri: string,
     signal: AbortSignal,
   ) => Promise<string | null>,
+  demo?: DemoResearchAdmission,
 ) {
+  if (demo) assertDemoResearch(demo);
+  const limits = demo
+    ? { ...researchGeminiLimits, pricingExpiresAt: demo.expiresAt }
+    : researchGeminiLimits;
   const query = researchSearchSchema.parse(input),
     p = researchPolicySchema.parse(policy);
   if (
-    Date.now() >= researchGeminiLimits.pricingExpiresAt ||
+    Date.now() >= limits.pricingExpiresAt ||
     !p.enabled ||
     p.expiresAt <= Date.now() ||
     redactChat(query.query) !== query.query ||
@@ -99,7 +108,7 @@ export async function geminiResearch(
     tools: [{ googleSearch: {} }],
     generationConfig: {
       candidateCount: 1,
-      maxOutputTokens: researchGeminiLimits.outputTokens,
+      maxOutputTokens: limits.outputTokens,
       temperature: 1,
       thinkingConfig: { thinkingBudget: 0 },
     },
@@ -107,13 +116,11 @@ export async function geminiResearch(
   const serialized = JSON.stringify(body);
   if (Buffer.byteLength(serialized, "utf8") > 12000)
     throw Error("RESEARCH_INPUT_TOO_LARGE");
-  const base = `https://${researchGeminiLimits.location}-aiplatform.googleapis.com/v1/projects/${researchGeminiLimits.project}/locations/${researchGeminiLimits.location}/publishers/google/models/${researchGeminiLimits.model}`;
+  const base = `https://${limits.location}-aiplatform.googleapis.com/v1/projects/${limits.project}/locations/${limits.location}/publishers/google/models/${limits.model}`;
   const currentAdmission = () => {
     signal.throwIfAborted();
-    if (
-      Date.now() >= researchGeminiLimits.pricingExpiresAt ||
-      Date.now() >= p.expiresAt
-    )
+    if (demo) assertDemoResearch(demo);
+    if (Date.now() >= limits.pricingExpiresAt || Date.now() >= p.expiresAt)
       throw Error("RESEARCH_UNAVAILABLE");
   };
   signal.throwIfAborted();
@@ -121,11 +128,7 @@ export async function geminiResearch(
   currentAdmission();
   const count = z
     .object({
-      totalTokens: z
-        .number()
-        .int()
-        .positive()
-        .max(researchGeminiLimits.inputTokens),
+      totalTokens: z.number().int().positive().max(limits.inputTokens),
     })
     .passthrough()
     .parse(await send(`${base}:countTokens`, serialized, signal));
@@ -141,12 +144,12 @@ export async function geminiResearch(
             .number()
             .int()
             .nonnegative()
-            .max(researchGeminiLimits.outputTokens),
+            .max(limits.outputTokens),
           totalTokenCount: z
             .number()
             .int()
             .nonnegative()
-            .max(1048576 + researchGeminiLimits.outputTokens),
+            .max(1048576 + limits.outputTokens),
           thoughtsTokenCount: z.number().int().nonnegative().max(0).optional(),
         })
         .passthrough(),
@@ -167,6 +170,6 @@ export async function geminiResearch(
     ...discovery,
     inputTokens: count.totalTokens,
     usage: usage.usageMetadata,
-    model: researchGeminiLimits.model,
+    model: limits.model,
   };
 }

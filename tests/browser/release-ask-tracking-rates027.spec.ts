@@ -10,10 +10,10 @@ import {
   customer,
 } from "./fixtures";
 import { artifactDirectory } from "./artifact-path";
-import { vietCargoReferenceRates } from "../../packages/domain/shipping-rates";
+import { satsunicgoReferenceRates } from "../../packages/domain/shipping-rates";
 test.beforeAll(async () => {
   await seedIdentities();
-  await db.doc("shippingRatePublic/current").set({ version: 1, config: vietCargoReferenceRates });
+  await db.doc("shippingRatePublic/current").set({ version: 1, config: satsunicgoReferenceRates });
 });
 test.afterAll(closeFixtures);
 async function open(page: Page, linkedOrderId?: string) {

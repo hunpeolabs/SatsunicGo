@@ -1,7 +1,15 @@
-import { getApp } from "firebase-admin/app";
+import {
+  assertDemoResearch,
+  type DemoResearchAdmission,
+} from "./research-demo-admission";
+import { applicationDefault, getApp } from "firebase-admin/app";
 import { researchGeminiLimits } from "./research-gemini";
 /** Lazy runtime credentials, fixed POST endpoints, bounded reads, no retry. */
-export function vertexResearchTransport() {
+export function vertexResearchTransport(
+  demo?: DemoResearchAdmission,
+  recheck?: () => Promise<void>,
+) {
+  if (demo) assertDemoResearch(demo);
   const base = `https://${researchGeminiLimits.location}-aiplatform.googleapis.com/v1/projects/${researchGeminiLimits.project}/locations/${researchGeminiLimits.location}/publishers/google/models/${researchGeminiLimits.model}`;
   return {
     async send(
@@ -10,16 +18,30 @@ export function vertexResearchTransport() {
       signal: AbortSignal,
     ): Promise<unknown> {
       if (
-        process.env.GCLOUD_PROJECT !== researchGeminiLimits.project ||
+        (!demo &&
+          process.env.GCLOUD_PROJECT !== researchGeminiLimits.project) ||
         ![`${base}:countTokens`, `${base}:generateContent`].includes(url)
       )
         throw Error("RESEARCH_TRANSPORT_UNAVAILABLE");
       signal.throwIfAborted();
-      const credential = getApp().options.credential;
+      if (demo) {
+        assertDemoResearch(demo);
+        if (!recheck) throw Error("DEMO_RESEARCH_UNAVAILABLE");
+        await recheck();
+      }
+      const credential = demo
+        ? applicationDefault()
+        : getApp().options.credential;
       if (!credential) throw Error("RESEARCH_TRANSPORT_UNAVAILABLE");
       const token = await credential.getAccessToken();
       signal.throwIfAborted();
-      if (Date.now() >= researchGeminiLimits.pricingExpiresAt)
+      if (demo) {
+        assertDemoResearch(demo);
+        await recheck!();
+      }
+      if (
+        Date.now() >= (demo?.expiresAt ?? researchGeminiLimits.pricingExpiresAt)
+      )
         throw Error("RESEARCH_PRICING_EXPIRED");
       const response = await fetch(url, {
         method: "POST",
@@ -60,6 +82,11 @@ export function vertexResearchTransport() {
         !/^\/grounding-api-redirect\/[A-Za-z0-9_-]{10,4000}$/.test(url.pathname)
       )
         throw Error("RESEARCH_REDIRECT_DENIED");
+      signal.throwIfAborted();
+      if (demo) {
+        assertDemoResearch(demo);
+        await recheck!();
+      }
       const response = await fetch(uri, {
         method: "GET",
         redirect: "manual",

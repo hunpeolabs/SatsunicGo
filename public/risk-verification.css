@@ -1,0 +1,13 @@
+html,
+body {
+  margin: 0;
+  background: transparent;
+  font: 14px/1.5 system-ui;
+  color: #111c35;
+}
+#status {
+  padding: 12px;
+}
+#status:empty {
+  display: none;
+}

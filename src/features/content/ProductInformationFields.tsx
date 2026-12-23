@@ -17,6 +17,14 @@ export function ProductInformationFields({ row }: { row: ContentRow | null }) {
         />
       </label>
       <label>
+        Thành phần
+        <textarea
+          name="ingredients"
+          maxLength={4000}
+          defaultValue={row?.ingredients}
+        />
+      </label>
+      <label>
         Thương hiệu
         <input name="brand" maxLength={120} defaultValue={row?.brand} />
       </label>

@@ -1,4 +1,5 @@
-import sharp from "sharp";
+import { assertPurchaseImageDeclared, purchaseImageId } from "./purchase-media";
+import { purchaseImageThumbnail } from "./purchase-image-thumbnail";
 import { createHash } from "node:crypto";
 import { getFirestore, type Transaction } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
@@ -80,11 +81,7 @@ export const purchaseDraftImage = onCall(options, async (req) => {
     verifyImage(bytes, media.mime);
     if ((await read())?.id !== media.id)
       throw new HttpsError("permission-denied", "Ảnh đã thay đổi.");
-    const thumbnail = await sharp(bytes, { limitInputPixels: 25000000 })
-      .rotate()
-      .resize(160, 160, { fit: "cover", withoutEnlargement: true })
-      .jpeg({ quality: 78 })
-      .toBuffer();
+    const thumbnail = await purchaseImageThumbnail(bytes, media.mime);
     return { mime: "image/jpeg", base64: thumbnail.toString("base64") };
   }
   const bytes = Buffer.from(d.base64, "base64");
@@ -97,12 +94,13 @@ export const purchaseDraftImage = onCall(options, async (req) => {
     );
   }
   const digest = createHash("sha256").update(bytes).digest("hex"),
-    id = createHash("sha256").update(`${uid}:${d.operationId}`).digest("hex"),
+    id = purchaseImageId(uid, d.operationId),
     objectPath = `private-purchase-drafts/${d.draftId}/${id}`;
   const reserve = async () =>
     db.runTransaction(async (tx) => {
       const draft = await owner(tx, uid, d.draftId),
         cart = await tx.get(db.doc(`carts/${uid}`));
+      assertPurchaseImageDeclared(draft.data()!, { ...d, digest });
       const images = (draft.data()?.images ?? []) as Record<string, unknown>[];
       const old = images.find((i) => i.id === id);
       if (old) {
@@ -122,8 +120,9 @@ export const purchaseDraftImage = onCall(options, async (req) => {
         !cart
           .data()
           ?.items?.some(
-            (i: { custom?: { draftId: string } }) =>
-              i.custom?.draftId === d.draftId,
+            (i: { custom?: { draftId: string; itemIndex: number } }) =>
+              i.custom?.draftId === d.draftId &&
+              i.custom.itemIndex === d.itemIndex,
           )
       )
         throw new HttpsError(
@@ -143,6 +142,7 @@ export const purchaseDraftImage = onCall(options, async (req) => {
             ...images,
             {
               id,
+              operationId: d.operationId,
               itemIndex: d.itemIndex,
               mime: d.mime,
               objectPath,
@@ -166,13 +166,31 @@ export const purchaseDraftImage = onCall(options, async (req) => {
   await db.runTransaction(async (tx) => {
     const draft = await owner(tx, uid, d.draftId),
       cart = await tx.get(db.doc(`carts/${uid}`));
+    assertPurchaseImageDeclared(draft.data()!, { ...d, digest });
     const images = (draft.data()?.images ?? []) as Record<string, unknown>[];
     const old = images.find((i) => i.id === id);
-    if (!old || old.digest !== digest)
+    if (
+      !old ||
+      old.digest !== digest ||
+      old.itemIndex !== d.itemIndex ||
+      old.mime !== d.mime
+    )
       throw new HttpsError("failed-precondition", "Lần tải ảnh chưa khớp.");
     if (old.state === "ready") return;
-    if (cart.data()?.activeCheckoutId)
-      throw new HttpsError("failed-precondition", "Thanh toán đã bắt đầu.");
+    if (
+      cart.data()?.activeCheckoutId ||
+      !cart
+        .data()
+        ?.items?.some(
+          (i: { custom?: { draftId: string; itemIndex: number } }) =>
+            i.custom?.draftId === d.draftId &&
+            i.custom.itemIndex === d.itemIndex,
+        )
+    )
+      throw new HttpsError(
+        "failed-precondition",
+        "Món đã chuyển sang thanh toán hoặc không còn trong giỏ.",
+      );
     tx.update(draft.ref, {
       images: images.map((i) => (i.id === id ? { ...i, state: "ready" } : i)),
     });

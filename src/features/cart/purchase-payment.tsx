@@ -1,12 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import type { User } from "firebase/auth";
 import type { PurchaseCheckout } from "../../../packages/domain/purchase-checkout";
 import { callService } from "../../shared/firebase";
 import { LoadingState } from "../../shared/Loading";
 import { useCart } from "./cart-store";
 import { PurchaseJourney } from "./purchase-checkout";
+import { PurchaseGateway } from "./purchase-gateway";
+import {
+  admitSePayForm,
+  sepayNeedsExpiryRecovery,
+} from "../../../packages/domain/purchase-sepay";
+import type { DemoPaymentLink } from "../../../packages/domain/purchase-provider";
 import { PurchaseCompletion } from "./purchase-completion";
+import { PurchaseSignIn } from "./purchase-sign-in";
 import "./purchase-checkout.css";
 const money = (n: number) => `${n.toLocaleString("vi-VN")} ₫`;
 type Receipt = {
@@ -23,22 +35,51 @@ export function PurchasePayment({
   signIn: () => void;
 }) {
   const { id } = useParams(),
+    navigate = useNavigate(),
+    [params] = useSearchParams(),
+    gateway = params.get("gateway"),
     { refresh } = useCart();
   const [checkout, setCheckout] = useState<PurchaseCheckout | null>(null),
     [receipt, setReceipt] = useState<Receipt | null>(null),
     [busy, setBusy] = useState(false),
+    [checking, setChecking] = useState(false),
+    [now, setNow] = useState(Date.now),
     [error, setError] = useState("");
+  const checkingFlight = useRef<number | null>(null);
   const flight = useRef(false),
     generation = useRef(0);
   async function read() {
     const gen = generation.current;
+    if (checkingFlight.current === gen) return;
+    checkingFlight.current = gen;
+    setChecking(true);
     try {
-      const c = await callService<PurchaseCheckout>("purchaseCheckout", {
+      let c = await callService<PurchaseCheckout>("purchaseCheckout", {
         action: "status",
         id,
       });
+      if (gen !== generation.current) return;
+      setCheckout(c); // Keep the owned checkout visible during a provider outage.
+      if (
+        (c.demoPaymentLinkId ||
+          (c.provider === "sepay_sandbox" && c.sepayInvoice)) &&
+        ["pending", "unknown"].includes(c.state)
+      ) {
+        await callService(
+          c.provider === "sepay_sandbox"
+            ? "purchaseSePayPayment"
+            : "purchaseDemoPayment",
+          { action: "reconcile", id },
+        );
+        if (gen !== generation.current) return;
+        c = await callService<PurchaseCheckout>("purchaseCheckout", {
+          action: "status",
+          id,
+        });
+      }
       if (gen === generation.current) {
         setCheckout(c);
+        if (c.state === "paid" || c.state === "cancelled") void refresh();
         setError("");
       }
     } catch {
@@ -46,6 +87,12 @@ export function PurchasePayment({
         setError(
           "Chưa kiểm tra được lượt thanh toán. Tải lại để tiếp tục với cùng mã.",
         );
+    } finally {
+      if (checkingFlight.current === gen) checkingFlight.current = null;
+      if (gen === generation.current) {
+        setChecking(false);
+        setNow(Date.now());
+      }
     }
   }
   useEffect(() => {
@@ -53,11 +100,25 @@ export function PurchasePayment({
     setReceipt(null);
     setError("");
     setBusy(false);
-    void read();
+    if (user && !gateway) void read();
     return () => {
       generation.current++;
     };
-  }, [id, user?.uid]);
+  }, [id, user?.uid, gateway]);
+  useEffect(() => {
+    if (!checkout || !["pending", "unknown"].includes(checkout.state)) return;
+    const delay = checkout.expiresAt - Date.now();
+    if (delay <= 0) {
+      setNow(Date.now());
+      return;
+    }
+    // Stop offering a now-expired form even if the page has remained open.
+    const timer = setTimeout(
+      () => setNow(Date.now()),
+      Math.min(delay + 1, 2147483647),
+    );
+    return () => clearTimeout(timer);
+  }, [checkout]);
   useEffect(() => {
     if (checkout?.state !== "paid" || !checkout.receiptId) return;
     let active = true;
@@ -86,25 +147,94 @@ export function PurchasePayment({
       clearTimeout(timer);
     };
   }, [checkout?.state, checkout?.receiptId]);
-  async function simulate(outcome: "paid" | "unknown" | "cancelled") {
-    if (flight.current || !checkout) return;
+  async function openGateway() {
+    if (
+      flight.current ||
+      checkingFlight.current === generation.current ||
+      !checkout
+    )
+      return;
+    if (sepayNeedsExpiryRecovery(checkout)) {
+      setNow(Date.now());
+      void read();
+      return;
+    }
     flight.current = true;
     setBusy(true);
     setError("");
     const gen = generation.current;
     try {
-      await callService("purchaseDemoPayment", { id: checkout.id, outcome });
-      if (gen === generation.current) {
-        await read();
-        await refresh();
+      if (checkout.provider === "sepay_sandbox") {
+        const raw = await callService("purchaseSePayPayment", {
+          id: checkout.id,
+          action: "createCheckout",
+        });
+        if (gen !== generation.current) return;
+        if (sepayNeedsExpiryRecovery(checkout)) {
+          setNow(Date.now());
+          void read();
+          return;
+        }
+        const signed = admitSePayForm(raw, checkout);
+        const form = document.createElement("form");
+        form.action = signed.action;
+        form.method = "POST";
+        form.hidden = true;
+        for (const [name, value] of signed.fields) {
+          const field = document.createElement("input");
+          field.type = "hidden";
+          field.name = name;
+          field.value = value;
+          form.append(field);
+        }
+        document.body.append(form);
+        try {
+          form.submit();
+        } finally {
+          form.remove();
+        }
+        return;
       }
+      const link = await callService<DemoPaymentLink>("purchaseDemoPayment", {
+        id: checkout.id,
+        action: "createLink",
+      });
+      if (
+        gen === generation.current &&
+        link.checkoutUrl ===
+          `/checkout/payment/${checkout.id}?gateway=${link.paymentLinkId}`
+      )
+        navigate(link.checkoutUrl);
+      else if (gen === generation.current)
+        setError("Liên kết thanh toán chưa hợp lệ. Kiểm tra lại cùng lượt.");
     } catch {
       if (gen === generation.current) {
         setError(
-          "Chưa xác nhận được kết quả. Kiểm tra lại cùng lượt thanh toán.",
+          "Chưa mở được thanh toán. Kiểm tra lại cùng lượt trước khi tiếp tục.",
         );
-        await read();
       }
+    } finally {
+      flight.current = false;
+      if (gen === generation.current) setBusy(false);
+    }
+  }
+  async function reportTransfer() {
+    if (
+      flight.current ||
+      !checkout ||
+      checkout.provider !== "manual" ||
+      checkout.state !== "pending"
+    )
+      return;
+    const gen = generation.current;
+    flight.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await callService("reportManualTransfer", { id: checkout.id }, "inline");
+      if (gen === generation.current) await read();
+    } catch (cause) {
+      if (gen === generation.current) setError((cause as Error).message);
     } finally {
       flight.current = false;
       if (gen === generation.current) setBusy(false);
@@ -151,14 +281,23 @@ export function PurchasePayment({
       if (gen === generation.current) setBusy(false);
     }
   }
+  const expiryRecovery = checkout
+    ? sepayNeedsExpiryRecovery(checkout, now)
+    : false;
   if (!user)
     return (
       <section className="page purchaseCheckout">
         <h1>Thanh toán</h1>
-        <button className="primary" onClick={signIn}>
-          Đăng nhập để tiếp tục
-        </button>
+        <PurchaseSignIn signIn={signIn} />
       </section>
+    );
+  if (gateway && id)
+    return (
+      <PurchaseGateway
+        key={`${user.uid}-${id}-${gateway}`}
+        id={id}
+        linkId={gateway}
+      />
     );
   return (
     <section className="page purchaseCheckout purchasePayment">
@@ -189,7 +328,7 @@ export function PurchasePayment({
       {!checkout ? (
         <>
           <LoadingState>Đang kiểm tra thanh toán…</LoadingState>
-          <button disabled={busy} onClick={() => void read()}>
+          <button disabled={busy || checking} onClick={() => void read()}>
             Kiểm tra lại
           </button>
         </>
@@ -240,55 +379,124 @@ export function PurchasePayment({
             </>
           ) : checkout.state === "review_required" ? (
             <p role="alert">
+              {checkout.receivedAmount !== undefined
+                ? `Đã nhận ${money(checkout.receivedAmount)}. `
+                : ""}
               Khoản tiền cần đối chiếu trước khi phân bổ. Giữ mã thanh toán này
-              và liên hệ hỗ trợ; không trả lại khoản này.
+              và liên hệ hỗ trợ; không thanh toán lại khoản này.
             </p>
           ) : (
             <>
-              <p role="status">
-                {checkout.state === "unknown"
-                  ? checkout.purpose === "balance"
-                    ? "Kết quả chưa rõ. Khoản trả thêm được giữ để đối chiếu cùng lượt; không tạo khoản khác."
-                    : "Kết quả chưa rõ. Giỏ được giữ để đối chiếu cùng lượt; không tạo khoản khác."
-                  : "Đang chờ thanh toán."}
-              </p>
-              {checkout.provider === "demo" && (
-                <>
-                  <p className="purchaseHint">
-                    Thanh toán demo trên môi trường thử, không thu tiền thật.
-                    PayOS sẽ được tích hợp sau.
+              {expiryRecovery ? (
+                <div role="status">
+                  <h2>Lượt thanh toán cần kiểm tra</h2>
+                  <p>
+                    Đã hết thời gian mở thanh toán. Kết quả vẫn cần được xác
+                    minh; giỏ hàng hoặc khoản trả thêm đang được giữ để đối
+                    chiếu.
                   </p>
-                  <div className="purchaseActions">
+                  <p>
+                    Kiểm tra lại trạng thái hoặc liên hệ hỗ trợ và gửi mã thanh
+                    toán ở trên. Chưa tạo lượt khác hay chuyển thêm tiền khi kết
+                    quả chưa rõ.
+                  </p>
+                  <Link to="/support">Liên hệ hỗ trợ thanh toán</Link>
+                </div>
+              ) : (
+                <p role="status">
+                  {checkout.state === "unknown"
+                    ? checkout.purpose === "balance"
+                      ? "Kết quả chưa rõ. Khoản trả thêm được giữ để đối chiếu cùng lượt; không tạo khoản khác."
+                      : "Kết quả chưa rõ. Giỏ được giữ để đối chiếu cùng lượt; không tạo khoản khác."
+                    : checkout.transferReportedAt
+                      ? "Đã báo chuyển khoản. Đang chờ nhân viên xác nhận."
+                      : "Đang chờ thanh toán."}
+                </p>
+              )}
+              {checkout.provider === "manual" && checkout.manualBank && (
+                <section
+                  className="manualTransferDetails"
+                  aria-label="Thông tin chuyển khoản"
+                >
+                  <h2>Chuyển khoản ngân hàng</h2>
+                  <dl>
+                    <div>
+                      <dt>Ngân hàng</dt>
+                      <dd>{checkout.manualBank.bankName}</dd>
+                    </div>
+                    <div>
+                      <dt>Chủ tài khoản</dt>
+                      <dd>{checkout.manualBank.bankHolder}</dd>
+                    </div>
+                    <div>
+                      <dt>Số tài khoản</dt>
+                      <dd>{checkout.manualBank.bankAccount}</dd>
+                    </div>
+                    <div>
+                      <dt>Số tiền cần chuyển</dt>
+                      <dd>{money(checkout.total)}</dd>
+                    </div>
+                    <div>
+                      <dt>Nội dung chuyển khoản</dt>
+                      <dd>
+                        <code>{checkout.transferNote}</code>
+                      </dd>
+                    </div>
+                  </dl>
+                  <p>
+                    Chuyển đúng 100% số tiền và nội dung trên. Sau khi đối
+                    chiếu, nhân viên sẽ xác nhận thanh toán và tiến hành mua hộ.
+                  </p>
+                  {checkout.transferReportedAt ? (
+                    <p role="status">Đã gửi thông báo chuyển khoản.</p>
+                  ) : (
                     <button
                       className="primary"
-                      disabled={busy}
-                      onClick={() => void simulate("paid")}
+                      type="button"
+                      disabled={busy || checking}
+                      onClick={() => void reportTransfer()}
                     >
-                      {busy
-                        ? "Đang kiểm tra…"
-                        : checkout.state === "unknown"
-                          ? "Demo: xác minh đã thanh toán"
-                          : "Demo: thanh toán thành công"}
+                      {busy ? "Đang gửi…" : "Tôi đã chuyển khoản"}
                     </button>
-                    <button
-                      disabled={busy}
-                      onClick={() => void simulate("unknown")}
-                    >
-                      Demo: chưa rõ kết quả
-                    </button>
-                    {checkout.state === "pending" && (
+                  )}
+                  <Link to="/support">Liên hệ hỗ trợ</Link>
+                </section>
+              )}
+              {["demo", "sepay_sandbox"].includes(checkout.provider) && (
+                <>
+                  <p className="purchaseHint">
+                    {checkout.provider === "sepay_sandbox"
+                      ? "QR chuyển khoản qua SePay sandbox. Đây là thanh toán thử, không thu tiền thật."
+                      : "Thanh toán demo trên môi trường thử, không thu tiền thật."}
+                  </p>
+                  {!expiryRecovery && (
+                    <div className="purchaseActions">
                       <button
-                        disabled={busy}
-                        onClick={() => void simulate("cancelled")}
+                        className="primary"
+                        disabled={busy || checking}
+                        onClick={() =>
+                          checkout.provider === "sepay_sandbox" &&
+                          checkout.state === "unknown"
+                            ? void read()
+                            : void openGateway()
+                        }
                       >
-                        Hủy lượt này
+                        {checking
+                          ? "Đang kiểm tra thanh toán…"
+                          : busy
+                            ? "Đang mở thanh toán…"
+                            : checkout.state === "unknown"
+                              ? "Tiếp tục kiểm tra thanh toán"
+                              : "Tiếp tục thanh toán"}
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </>
               )}
-              <button disabled={busy} onClick={() => void read()}>
-                Kiểm tra lại trạng thái
+              <button disabled={busy || checking} onClick={() => void read()}>
+                {checking
+                  ? "Đang kiểm tra trạng thái…"
+                  : "Kiểm tra lại trạng thái"}
               </button>
             </>
           )}

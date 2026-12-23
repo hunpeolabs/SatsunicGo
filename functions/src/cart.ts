@@ -1,3 +1,7 @@
+import {
+  isPurchaseMarketActive,
+  purchaseUnavailableMessage,
+} from "../../packages/domain/service-availability";
 import { createHash } from "node:crypto";
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -139,6 +143,11 @@ export const cartCommand = onCall(
           );
           input.items.forEach((item, index) => {
             const p = catalogProductSchema.safeParse(products[index].data());
+            if (p.success && !isPurchaseMarketActive(p.data.market))
+              throw new HttpsError(
+                "failed-precondition",
+                purchaseUnavailableMessage,
+              );
             if (
               !p.success ||
               (p.data.catalogOptions.length

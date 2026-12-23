@@ -1,11 +1,12 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import {
   GoogleAuthProvider,
   signInWithCredential,
   type User,
 } from "firebase/auth";
 import { auth } from "../../shared/firebase";
-import { captureMfa } from "./mfa";
+import { captureMfa, pendingMfa, subscribeMfa } from "./mfa";
+import { googleLoginSnapshot, googlePopupLogin, subscribeGoogleLogin } from "./google-popup-login";
 import {
   createOneTapController,
   type OneTapIdentity,
@@ -49,22 +50,37 @@ function load() {
 }
 export function OneTap({
   user,
-  onError,
+  ready,
 }: {
   user: User | null;
-  onError: (message: string) => void;
+  ready: boolean;
 }) {
+  const hadSession = useRef(false);
   useEffect(() => {
+    if (user) hadSession.current = true;
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
     if (
       !auth ||
+      !ready ||
       user ||
+      hadSession.current ||
       !clientId ||
       import.meta.env.VITE_USE_EMULATORS === "true"
     )
       return;
     let active = true;
     let dispose: (() => void) | undefined;
+    // One Tap is optional. A deliberate sign-in or MFA challenge takes priority.
+    const stopPrompt = () => {
+      if (googleLoginSnapshot().busy || pendingMfa()) {
+        active = false;
+        dispose?.();
+        dispose = undefined;
+      }
+    };
+    const stopLogin = subscribeGoogleLogin(stopPrompt);
+    const stopMfa = subscribeMfa(stopPrompt);
+    stopPrompt();
     void load()
       .then(() => {
         if (!active) return;
@@ -73,26 +89,21 @@ export function OneTap({
         dispose = createOneTapController(
           id,
           clientId,
-          (credential) =>
-            signInWithCredential(
-              auth!,
-              GoogleAuthProvider.credential(credential),
-            ),
-          (error) => {
-            if (!active) return;
-            if (auth && captureMfa(error, auth)) onError("");
-            else onError("Chưa đăng nhập được. Mở tài khoản để thử lại.");
-          },
+          (credential) => googlePopupLogin(
+            () => signInWithCredential(auth!, GoogleAuthProvider.credential(credential)),
+            (error) => captureMfa(error, auth),
+          ),
+          () => { /* The shared sign-in recovery screen owns exchange failures. */ },
         );
+        if (!active) dispose();
       })
-      .catch(() => {
-        if (active)
-          onError("Chưa kết nối được Google. Mở tài khoản để thử lại.");
-      });
+      .catch(() => { /* The explicit Google sign-in button remains available. */ });
     return () => {
       active = false;
+      stopLogin();
+      stopMfa();
       dispose?.();
     };
-  }, [user, onError]);
+  }, [user, ready]);
   return null;
 }

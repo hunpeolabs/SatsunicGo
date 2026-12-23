@@ -194,8 +194,8 @@ export function CatalogPurchase({
           </p>
           <p>
             {vi
-              ? "Thanh toán toàn bộ một lần, không chờ báo giá. Sau khi tạo đơn, nhập người nhận rồi thanh toán; nhân viên mua khi tiền được xác nhận."
-              : "Pay in full once, without a quote. After creating the order, enter recipient details and pay; staff buy after funds are verified."}
+              ? "Thêm vào giỏ để kiểm tra các món và người nhận trước khi thanh toán toàn bộ một lần. Nhân viên mua hộ sau khi tiền được xác nhận."
+              : "Add to your cart to review items and recipient details before paying in full once. Staff buy after funds are verified."}
           </p>
           <p>
             {vi ? "Điều khoản" : "Terms"}: {parsed.data.termsVersion}
@@ -205,7 +205,6 @@ export function CatalogPurchase({
       <button
         className={styles.primaryAction}
         disabled={
-          !c.user ||
           c.busy ||
           !!c.pendingOperation ||
           !parsed.success ||
@@ -217,13 +216,13 @@ export function CatalogPurchase({
           total! > 1e12
         }
       >
-        {vi ? "Kiểm tra lựa chọn" : "Review selection"}
+        {vi ? "Thêm vào giỏ" : "Add to cart"}
       </button>
       {!c.user && (
         <p>
           {vi
-            ? "Đăng nhập để đặt mua ngay trong chat."
-            : "Sign in to order within this chat."}
+            ? "Bạn có thể chọn món trước, rồi đăng nhập khi thanh toán."
+            : "Choose items now and sign in at checkout."}
         </p>
       )}
     </form>

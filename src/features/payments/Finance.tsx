@@ -1,13 +1,14 @@
+import { ManualPurchasePayments } from "./ManualPurchasePayments";
 import { notify } from "../../shared/feedback";
 import { PageTabs } from "../../shared/PageTabs";
-import "../crm/finance-content095.css";
+import "../commerce-admin/finance-content095.css";
 import "./finance-workbench112.css";
 import {
   CrmIcon,
   CrmHeading,
   CrmState,
   CrmReference,
-} from "../crm/CrmPresentation";
+} from "../commerce-admin/CrmPresentation";
 import {
   FinancialReview,
   financeRejection,
@@ -386,7 +387,8 @@ export function Finance() {
         description="Kiểm tra tiền vào, kích hoạt gói và xử lý giao dịch chưa khớp."
         reload={
           <button disabled={busy || blocked} onClick={() => void load()}>
-            <CrmIcon name="refresh" /> Tải lại
+            <CrmIcon name="refresh" />
+      <ManualPurchasePayments /> Tải lại
           </button>
         }
       />

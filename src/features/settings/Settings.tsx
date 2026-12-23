@@ -1,14 +1,14 @@
 import { PageTabs } from "../../shared/PageTabs";
 import { StepForm, StepStage } from "../../shared/StepForm";
 import { notify } from "../../shared/feedback";
-import { AskPilot } from "./AskPilot";
+import { ManualPurchaseSettings } from "./ManualPurchaseSettings";
 import { KnowledgeApproval } from "./KnowledgeApproval";
 import "./settings107.css";
 import { policyDateLabel, policyVersionLabel } from "./policy-display099";
 import "./admin-workbench096.css";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { callService } from "../../shared/firebase";
-import { CrmHeading, CrmState } from "../crm/CrmPresentation";
+import { CrmHeading, CrmState } from "../commerce-admin/CrmPresentation";
 type Policy = {
   version: number;
   termsVersion: string;
@@ -25,7 +25,7 @@ function localTime(value?: number) {
     .slice(0, 16);
 }
 export function Settings() {
-  const [tab, setTab] = useState<"policy" | "ask">("policy");
+  const [tab, setTab] = useState<"manual" | "policy" | "ask">("manual");
   const [policy, setPolicy] = useState<Policy | null>(null),
     [ready, setReady] = useState(false),
     [reading, setReading] = useState(false),
@@ -151,7 +151,7 @@ export function Settings() {
     <section className="admin096 settings107">
       <CrmHeading
         title="Cấu hình"
-        description="Quản lý tỷ giá, điều khoản và ngân sách AI."
+        description="Quản lý phí mua hộ Mỹ, chuyển khoản và các chính sách."
       />
       <PageTabs
         id="settings"
@@ -159,10 +159,12 @@ export function Settings() {
         value={tab}
         onChange={setTab}
         items={[
+          { value: "manual", label: "Mua hộ Mỹ" },
           { value: "policy", label: "Tỷ giá & Điều khoản" },
-          { value: "ask", label: "AI Budget" },
+          { value: "ask", label: "Tư vấn AI" },
         ]}
       />
+      <div role="tabpanel" id="settings-panel-manual" aria-labelledby="settings-tab-manual" hidden={tab !== "manual"}><ManualPurchaseSettings /></div>
       <div
         role="tabpanel"
         id="settings-panel-policy"
@@ -385,7 +387,10 @@ export function Settings() {
         aria-labelledby="settings-tab-ask"
         hidden={tab !== "ask"}
       >
-        <AskPilot />
+        <section className="panel">
+          <h2>Tư vấn AI đang tạm dừng</h2>
+          <p>Khách hàng vẫn có thể gửi yêu cầu mua hộ và trò chuyện với người bán.</p>
+        </section>
         <KnowledgeApproval />
       </div>
     </section>

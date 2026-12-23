@@ -1,0 +1,311 @@
+{
+  "config": {
+    "argv": [
+      "/Users/hunpeo97/.npm/_npx/52027bd8fc0022aa/node_modules/node/bin/node",
+      "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/node_modules/@playwright/test/cli.js",
+      "test",
+      "--config",
+      "tests/browser/ask-workcell.config.ts",
+      "--grep",
+      "ABA manual"
+    ],
+    "configFile": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.config.ts",
+    "rootDir": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/output/ask-integration-4/browser",
+        "repeatEach": 1,
+        "retries": 0,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser",
+        "testIgnore": [],
+        "testMatch": [
+          "ask-workcell.spec.ts"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "list",
+        null
+      ],
+      [
+        "json",
+        {
+          "outputFile": "output/ask-integration-4/browser-result.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "missing",
+    "updateSourceMethod": "patch",
+    "version": "1.63.0",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "ask-workcell.spec.ts",
+      "file": "ask-workcell.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "ABA manual quantity-0 cannot replace latest chat edit in saved review",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 6449,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveValue\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('[name=\"quantity-0\"]')\nExpected: \u001b[32m\"1\"\u001b[39m\nReceived: \u001b[31m\"3\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveValue\" locator('[name=\"quantity-0\"]') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('[name=\"quantity-0\"]')\u001b[22m\n\u001b[2m    14 × locator resolved to <input min=\"1\" max=\"100\" value=\"3\" required=\"\" type=\"number\" name=\"quantity-0\"/>\u001b[22m\n\u001b[2m       - unexpected value \"3\"\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveValue\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('[name=\"quantity-0\"]')\nExpected: \u001b[32m\"1\"\u001b[39m\nReceived: \u001b[31m\"3\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveValue\" locator('[name=\"quantity-0\"]') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('[name=\"quantity-0\"]')\u001b[22m\n\u001b[2m    14 × locator resolved to <input min=\"1\" max=\"100\" value=\"3\" required=\"\" type=\"number\" name=\"quantity-0\"/>\u001b[22m\n\u001b[2m       - unexpected value \"3\"\u001b[22m\n\n    at /Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts:608:25",
+                    "location": {
+                      "file": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts",
+                      "column": 25,
+                      "line": 608
+                    },
+                    "snippet": "  606 |     await chat(page, first);\n  607 |     await chat(page, second);\n> 608 |     await expect(input).toHaveValue(value);\n      |                         ^\n  609 |     await expect(page.locator('textarea[name=\"notes\"]')).toHaveValue(\n  610 |       \"Unsaved notes survive ABA\",\n  611 |     );"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts",
+                        "column": 25,
+                        "line": 608
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveValue\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('[name=\"quantity-0\"]')\nExpected: \u001b[32m\"1\"\u001b[39m\nReceived: \u001b[31m\"3\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveValue\" locator('[name=\"quantity-0\"]') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('[name=\"quantity-0\"]')\u001b[22m\n\u001b[2m    14 × locator resolved to <input min=\"1\" max=\"100\" value=\"3\" required=\"\" type=\"number\" name=\"quantity-0\"/>\u001b[22m\n\u001b[2m       - unexpected value \"3\"\u001b[22m\n\n\n  606 |     await chat(page, first);\n  607 |     await chat(page, second);\n> 608 |     await expect(input).toHaveValue(value);\n      |                         ^\n  609 |     await expect(page.locator('textarea[name=\"notes\"]')).toHaveValue(\n  610 |       \"Unsaved notes survive ABA\",\n  611 |     );\n    at /Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts:608:25"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-10-08T21:09:08.563Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/output/ask-integration-4/browser/ask-workcell-ABA-manual-qu-76845-t-chat-edit-in-saved-review/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/output/ask-integration-4/browser/ask-workcell-ABA-manual-qu-76845-t-chat-edit-in-saved-review/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/output/ask-integration-4/browser/ask-workcell-ABA-manual-qu-76845-t-chat-edit-in-saved-review/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts",
+                    "column": 25,
+                    "line": 608
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "93cbd9ca5023a689978e-a6db1a4925b6b4493ba0",
+          "file": "ask-workcell.spec.ts",
+          "line": 595,
+          "column": 3
+        },
+        {
+          "title": "ABA manual variant-0 cannot replace latest chat edit in saved review",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 1,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 6082,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveValue\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('[name=\"variant-0\"]')\nExpected: \u001b[32m\"Blue\"\u001b[39m\nReceived: \u001b[31m\"Red\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveValue\" locator('[name=\"variant-0\"]') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('[name=\"variant-0\"]')\u001b[22m\n\u001b[2m    14 × locator resolved to <input value=\"Red\" maxlength=\"200\" name=\"variant-0\"/>\u001b[22m\n\u001b[2m       - unexpected value \"Red\"\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveValue\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('[name=\"variant-0\"]')\nExpected: \u001b[32m\"Blue\"\u001b[39m\nReceived: \u001b[31m\"Red\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveValue\" locator('[name=\"variant-0\"]') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('[name=\"variant-0\"]')\u001b[22m\n\u001b[2m    14 × locator resolved to <input value=\"Red\" maxlength=\"200\" name=\"variant-0\"/>\u001b[22m\n\u001b[2m       - unexpected value \"Red\"\u001b[22m\n\n    at /Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts:608:25",
+                    "location": {
+                      "file": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts",
+                      "column": 25,
+                      "line": 608
+                    },
+                    "snippet": "  606 |     await chat(page, first);\n  607 |     await chat(page, second);\n> 608 |     await expect(input).toHaveValue(value);\n      |                         ^\n  609 |     await expect(page.locator('textarea[name=\"notes\"]')).toHaveValue(\n  610 |       \"Unsaved notes survive ABA\",\n  611 |     );"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts",
+                        "column": 25,
+                        "line": 608
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveValue\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('[name=\"variant-0\"]')\nExpected: \u001b[32m\"Blue\"\u001b[39m\nReceived: \u001b[31m\"Red\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveValue\" locator('[name=\"variant-0\"]') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('[name=\"variant-0\"]')\u001b[22m\n\u001b[2m    14 × locator resolved to <input value=\"Red\" maxlength=\"200\" name=\"variant-0\"/>\u001b[22m\n\u001b[2m       - unexpected value \"Red\"\u001b[22m\n\n\n  606 |     await chat(page, first);\n  607 |     await chat(page, second);\n> 608 |     await expect(input).toHaveValue(value);\n      |                         ^\n  609 |     await expect(page.locator('textarea[name=\"notes\"]')).toHaveValue(\n  610 |       \"Unsaved notes survive ABA\",\n  611 |     );\n    at /Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts:608:25"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-10-08T21:09:15.805Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/output/ask-integration-4/browser/ask-workcell-ABA-manual-va-ebf1b-t-chat-edit-in-saved-review/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/output/ask-integration-4/browser/ask-workcell-ABA-manual-va-ebf1b-t-chat-edit-in-saved-review/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/output/ask-integration-4/browser/ask-workcell-ABA-manual-va-ebf1b-t-chat-edit-in-saved-review/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts",
+                    "column": 25,
+                    "line": 608
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "93cbd9ca5023a689978e-daf144c8c3ece5110307",
+          "file": "ask-workcell.spec.ts",
+          "line": 595,
+          "column": 3
+        },
+        {
+          "title": "ABA manual market cannot replace latest chat edit in saved review",
+          "ok": false,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 30000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 2,
+                  "parallelIndex": 0,
+                  "status": "failed",
+                  "duration": 6043,
+                  "error": {
+                    "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveValue\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('[name=\"market\"]')\nExpected: \u001b[32m\"US\"\u001b[39m\nReceived: \u001b[31m\"JP\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveValue\" locator('[name=\"market\"]') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('[name=\"market\"]')\u001b[22m\n\u001b[2m    14 × locator resolved to <select required=\"\" name=\"market\">…</select>\u001b[22m\n\u001b[2m       - unexpected value \"JP\"\u001b[22m\n",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveValue\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('[name=\"market\"]')\nExpected: \u001b[32m\"US\"\u001b[39m\nReceived: \u001b[31m\"JP\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveValue\" locator('[name=\"market\"]') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('[name=\"market\"]')\u001b[22m\n\u001b[2m    14 × locator resolved to <select required=\"\" name=\"market\">…</select>\u001b[22m\n\u001b[2m       - unexpected value \"JP\"\u001b[22m\n\n    at /Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts:608:25",
+                    "location": {
+                      "file": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts",
+                      "column": 25,
+                      "line": 608
+                    },
+                    "snippet": "  606 |     await chat(page, first);\n  607 |     await chat(page, second);\n> 608 |     await expect(input).toHaveValue(value);\n      |                         ^\n  609 |     await expect(page.locator('textarea[name=\"notes\"]')).toHaveValue(\n  610 |       \"Unsaved notes survive ABA\",\n  611 |     );"
+                  },
+                  "errors": [
+                    {
+                      "location": {
+                        "file": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts",
+                        "column": 25,
+                        "line": 608
+                      },
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoHaveValue\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator:  locator('[name=\"market\"]')\nExpected: \u001b[32m\"US\"\u001b[39m\nReceived: \u001b[31m\"JP\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveValue\" locator('[name=\"market\"]') with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('[name=\"market\"]')\u001b[22m\n\u001b[2m    14 × locator resolved to <select required=\"\" name=\"market\">…</select>\u001b[22m\n\u001b[2m       - unexpected value \"JP\"\u001b[22m\n\n\n  606 |     await chat(page, first);\n  607 |     await chat(page, second);\n> 608 |     await expect(input).toHaveValue(value);\n      |                         ^\n  609 |     await expect(page.locator('textarea[name=\"notes\"]')).toHaveValue(\n  610 |       \"Unsaved notes survive ABA\",\n  611 |     );\n    at /Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts:608:25"
+                    }
+                  ],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-10-08T21:09:22.405Z",
+                  "annotations": [],
+                  "attachments": [
+                    {
+                      "name": "screenshot",
+                      "contentType": "image/png",
+                      "path": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/output/ask-integration-4/browser/ask-workcell-ABA-manual-ma-ff0de-t-chat-edit-in-saved-review/test-failed-1.png"
+                    },
+                    {
+                      "name": "error-context",
+                      "contentType": "text/markdown",
+                      "path": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/output/ask-integration-4/browser/ask-workcell-ABA-manual-ma-ff0de-t-chat-edit-in-saved-review/error-context.md"
+                    },
+                    {
+                      "name": "trace",
+                      "contentType": "application/zip",
+                      "path": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/output/ask-integration-4/browser/ask-workcell-ABA-manual-ma-ff0de-t-chat-edit-in-saved-review/trace.zip"
+                    }
+                  ],
+                  "errorLocation": {
+                    "file": "/Users/hunpeo97/Desktop/Workspace/Coder/SatsunicGo/tests/browser/ask-workcell.spec.ts",
+                    "column": 25,
+                    "line": 608
+                  }
+                }
+              ],
+              "status": "unexpected"
+            }
+          ],
+          "id": "93cbd9ca5023a689978e-6a443d1df43f2f96d33d",
+          "file": "ask-workcell.spec.ts",
+          "line": 595,
+          "column": 3
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-10-08T21:09:08.174Z",
+    "duration": 20517.458,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 3,
+    "flaky": 0
+  }
+}

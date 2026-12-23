@@ -37,12 +37,14 @@ export function checkProposal(order: Order, p: ChangeProposal) {
     (!order.catalogSnapshot || p.finalPayable > order.catalogSnapshot.total)
   )
     throw Error("CATALOG_REPRICING_FORBIDDEN");
+  if (order.orderPricing && p.finalPayable > order.orderPricing.totalVnd)
+    throw Error("FIXED_PURCHASE_REPRICING_FORBIDDEN");
   if (
     !order.acceptedAt ||
     p.termsVersion !==
       (order.purchaseKind === "catalog"
         ? order.catalogSnapshot?.termsVersion
-        : order.quote?.termsVersion) ||
+        : (order.upfront?.termsVersion ?? order.quote?.termsVersion)) ||
     order.stage === "CANCELLED"
   )
     throw Error("INVALID_STATE");

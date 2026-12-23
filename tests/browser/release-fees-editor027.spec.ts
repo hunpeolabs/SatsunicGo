@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { seedIdentities, closeFixtures, db } from "./fixtures";
-import { vietCargoReferenceRates } from "../../packages/domain/shipping-rates";
+import { satsunicgoReferenceRates } from "../../packages/domain/shipping-rates";
 
 test.beforeAll(seedIdentities);
 test.afterAll(closeFixtures);
@@ -39,7 +39,7 @@ test("FEES027 exact source draft editing publishing removal and restoration stay
     editor
       .getByRole("combobox", { name: "Chọn dòng", exact: true })
       .locator("option"),
-  ).toHaveCount(vietCargoReferenceRates.rows.length);
+  ).toHaveCount(satsunicgoReferenceRates.rows.length);
   await editor
     .getByRole("button", { name: "Lưu bản nháp", exact: true })
     .click();
@@ -52,7 +52,7 @@ test("FEES027 exact source draft editing publishing removal and restoration stay
     (await db.doc("shippingRatePublic/current").get()).data()?.config,
   ).toBeNull();
   expect((await db.doc("settings/shippingRates").get()).data()?.config).toEqual(
-    vietCargoReferenceRates,
+    satsunicgoReferenceRates,
   );
   await editor
     .getByRole("button", { name: "Công bố bản đã lưu", exact: true })
@@ -65,7 +65,7 @@ test("FEES027 exact source draft editing publishing removal and restoration stay
   ).toBeVisible();
   expect(
     (await db.doc("shippingRatePublic/current").get()).data()?.config,
-  ).toEqual(vietCargoReferenceRates);
+  ).toEqual(satsunicgoReferenceRates);
   await editor
     .getByRole("button", { name: "Xóa và gỡ bảng công khai", exact: true })
     .click();

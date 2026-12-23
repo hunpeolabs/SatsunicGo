@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   customerTagInputLimit,
   customerDraftNeedsReview,
-} from "../../src/features/crm/Customer";
+} from "../../src/features/commerce-admin/Customer";
 import { customerNotesSchema } from "../../packages/domain/crm";
-import { assigneeDisplay } from "../../src/features/crm/Customers";
+import { assigneeDisplay } from "../../src/features/commerce-admin/Customers";
 
 describe("authorized assignee identity presentation", () => {
   const staff = [{ id: "staff-a", displayName: "  Lan  " }];

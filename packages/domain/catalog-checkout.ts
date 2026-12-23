@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { assertPurchaseMarketActive } from "./service-availability";
+import { weightLbSchema } from "./us-purchase";
 import { market, money, type Order } from "./index";
 
 export const catalogOptionsSchema = z
@@ -14,6 +16,7 @@ export const catalogProductSchema = z
     version: z.number().int().positive(),
     orderable: z.literal(true),
     listedPrice: money.positive(),
+    weightLb: weightLbSchema.optional(),
     termsVersion: z.string().trim().min(1).max(80),
     catalogOptions: catalogOptionsSchema.default([]),
     variants: z.string().max(500).optional(),
@@ -57,6 +60,7 @@ export function createCatalogOrder(
 ): Order {
   const p = catalogProductSchema.parse(product),
     s = catalogSelectionSchema.parse(selection);
+  assertPurchaseMarketActive(p.market);
   if (p.version !== s.productVersion) throw Error("CATALOG_PRICE_CHANGED");
   if (
     p.catalogOptions.length
@@ -77,6 +81,7 @@ export function createCatalogOrder(
         name: p.title,
         quantity: s.quantity,
         variant: s.variant,
+        ...(p.weightLb !== undefined ? { weightLb: p.weightLb } : {}),
         ...(p.referenceUrl ? { url: p.referenceUrl } : {}),
       },
     ],

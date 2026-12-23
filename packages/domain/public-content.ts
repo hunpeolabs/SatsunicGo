@@ -1,3 +1,4 @@
+import { privacyIntro, privacySections } from "./privacy-content";
 import { restrictedBody } from "./restricted-content";
 export const purchaseTerms = {
   title: "Điều khoản mua hộ",
@@ -6,12 +7,12 @@ export const purchaseTerms = {
     {
       id: "listed-products",
       title: "Sản phẩm trong danh mục",
-      body: "Bạn thanh toán toàn bộ theo giá niêm yết.",
+      body: "Tiền sản phẩm bằng giá VND nhân số lượng. Phí mua hộ tính một lần mỗi đơn, phí gửi tính theo tổng cân nặng (lb). Bạn chuyển khoản toàn bộ theo số tiền và nội dung chuyển khoản trên đơn.",
     },
     {
       id: "custom-products",
       title: "Sản phẩm ngoài danh mục",
-      body: "Bạn gửi yêu cầu, xem và đồng ý với báo giá trước khi thanh toán. Khoản thanh toán được chia thành hai đợt theo báo giá.",
+      body: "Bạn nhập sản phẩm và giá tham khảo, kiểm tra giỏ rồi thanh toán toàn bộ số tiền hiển thị. Nhân viên mua hộ sau khi tiền được xác nhận; thay đổi sản phẩm hoặc chi phí cần bạn đồng ý trước.",
     },
     {
       id: "returns-and-refunds",
@@ -23,11 +24,11 @@ export const purchaseTerms = {
 export const publicCopy: Record<string, [string, string]> = {
   "how-it-works": [
     "Mua hộ từng bước",
-    "Sản phẩm niêm yết: chọn sản phẩm → thanh toán toàn bộ → nhân viên mua hộ → nhận, đóng gói và giao hàng.\n\nSản phẩm chưa có trong danh mục: gửi yêu cầu → xem xét và báo giá → chấp nhận báo giá → thanh toán đợt một → mua hộ → chốt tổng cuối → thanh toán đợt hai → giao hàng.",
+    "Sản phẩm niêm yết: chọn sản phẩm → thanh toán toàn bộ → nhân viên mua hộ → nhận, đóng gói và giao hàng.\n\nSản phẩm chưa có trong danh mục: nhập sản phẩm và giá tham khảo → kiểm tra giỏ và thông tin nhận hàng → thanh toán toàn bộ số tiền hiển thị → nhân viên mua hộ sau khi tiền được xác nhận → giao hàng. Thay đổi sản phẩm hoặc chi phí cần bạn đồng ý trước.",
   ],
   fees: [
     "Chi phí được tách rõ",
-    "Sản phẩm niêm yết dùng giá trọn gói cho toàn bộ phí mua hộ và giao hàng, thanh toán một lần. Sản phẩm ngoài danh mục được xem xét và báo giá riêng; chi phí và hai đợt thanh toán được thể hiện trong báo giá.",
+    "Mua hàng tại Mỹ và giao về Việt Nam. Tổng tiền bằng VND gồm giá sản phẩm nhân số lượng, phí mua hộ một lần cho mỗi đơn và phí gửi tính theo tổng cân nặng (lb). Khách hàng chuyển khoản toàn bộ trước khi nhân viên mua hộ.",
   ],
   membership: [
     "Quyền lợi cho người mua thường xuyên",
@@ -39,7 +40,10 @@ export const publicCopy: Record<string, [string, string]> = {
   ],
   privacy: [
     "Quyền riêng tư",
-    "Chính sách lưu trữ, xử lý dữ liệu và liên hệ của đơn vị vận hành đang chờ duyệt. Không nhập chứng từ ngân hàng hay thông tin nhạy cảm vào chat.",
+    [
+      privacyIntro,
+      ...privacySections.map((section) => `${section.title}\n${section.body}`),
+    ].join("\n\n"),
   ],
   terms: [
     purchaseTerms.title,

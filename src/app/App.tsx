@@ -3,6 +3,10 @@ import { RestrictedPage } from "../features/content/RestrictedPage";
 import { PrivacyPage } from "../features/content/PrivacyPage";
 import { TermsPage } from "../features/content/TermsPage";
 import { AuthFeedbackToast } from "../features/auth/AuthFeedbackToast";
+import { AuthPageBoundary } from "../features/auth/AuthPageBoundary";
+import { GoogleLoginDialog } from "../features/auth/GoogleLoginDialog";
+import { googleLoginSnapshot, subscribeGoogleLogin } from "../features/auth/google-popup-login";
+import { RiskVerification } from "../features/security/RiskVerification";
 import { CrmAccessScreen } from "../features/auth/CrmAccessScreen";
 import {
   authFeedbackSnapshot,
@@ -48,13 +52,9 @@ import {
 } from "../../packages/domain/staff-route";
 const PurchaseCheckout = lazy(() => import("../features/cart/purchase-checkout").then(m => ({default:m.PurchaseCheckout})));
 const PurchasePayment = lazy(() => import("../features/cart/purchase-payment").then(m => ({default:m.PurchasePayment})));
-const ProductCheckout = lazy(() =>
-  import("../features/products/Checkout").then((m) => ({
-    default: m.ProductCheckout,
-  })),
-);
+
 const Workspace = lazy(() =>
-  import("../features/crm/Workspace").then((m) => ({ default: m.Workspace })),
+  import("../features/commerce-admin/CommerceWorkspace").then((m) => ({ default: m.CommerceWorkspace })),
 );
 import "../styles/account.css";
 import "../shared/public-tabs.css";
@@ -108,8 +108,8 @@ const TransferNotice = lazy(() =>
   })),
 );
 const ShippingRates = lazy(() =>
-  import("../features/shipping/ShippingRates").then((m) => ({
-    default: m.ShippingRates,
+  import("../features/shipping/USPurchaseFees").then((m) => ({
+    default: m.USPurchaseFees,
   })),
 );
 const CustomerShipments = lazy(() =>
@@ -164,7 +164,6 @@ const Membership = lazy(() =>
 const Support = lazy(() =>
   routeModules.support().then((m) => ({ default: m.Support })),
 );
-import { Ask } from "../features/ask/Ask";
 const money = (n: number) =>
   new Intl.NumberFormat("vi-VN", {
     style: "currency",
@@ -247,10 +246,12 @@ function Icon({ kind = "arrow" }: { kind?: string }) {
     </svg>
   );
 }
+const StaffInvitationAccept = lazy(() => routeModules.staffInvitation().then(m => ({ default: m.StaffInvitationAccept })));
+
 export function App() {
   const [user, setUser] = useState<User | null>(null),
     [authError, setAuthError] = useState(""),
-    [authBusy, setAuthBusy] = useState(false),
+    [signingOut, setSigningOut] = useState(false),
     [authReady, setAuthReady] = useState(!auth);
   const location = useLocation();
   const redirectError = useSyncExternalStore(
@@ -258,7 +259,10 @@ export function App() {
     authFeedbackSnapshot,
     () => "",
   );
-  const authFlight = useRef(false);
+  const googleLogin = useSyncExternalStore(subscribeGoogleLogin, googleLoginSnapshot, googleLoginSnapshot);
+  const challenge = useSyncExternalStore(subscribeMfa, pendingMfa, () => null);
+  const authBusy = signingOut || googleLogin.busy || Boolean(challenge);
+  const signOutFlight = useRef(false);
   const accountView =
     location.pathname === "/account"
       ? new URLSearchParams(location.search).get("view")
@@ -275,47 +279,52 @@ export function App() {
       });
   }, []);
   async function signIn() {
-    if (authBusy || authFlight.current) return;
-    authFlight.current = true;
+    if (!authReady || signOutFlight.current || pendingMfa()) return;
     clearAuthFeedback();
-    setAuthBusy(true);
     setAuthError("");
     try {
-      await withProgress(login, { overlay: !isCrmPath(location.pathname) });
-      if (auth?.currentUser && !pendingMfa())
-        notify("Đã đăng nhập.", "success");
-    } catch (e) {
-      setAuthError((e as Error).message);
-    } finally {
-      authFlight.current = false;
-      setAuthBusy(false);
+      await login();
+    } catch {
+      // The shared Google dialog owns popup failures and recovery.
     }
   }
   async function signOut() {
-    if (authBusy) return;
+    if (signOutFlight.current || googleLoginSnapshot().busy) return;
+    signOutFlight.current = true;
     setAuthError("");
     clearAuthFeedback();
-    setAuthBusy(true);
+    setSigningOut(true);
     try {
       await withProgress(logout, { overlay: !isCrmPath(location.pathname) });
       notify("Đã đăng xuất.", "success");
     } catch {
       setAuthError("Chưa đăng xuất được. Thử lại.");
     } finally {
-      setAuthBusy(false);
+      signOutFlight.current = false;
+      setSigningOut(false);
     }
   }
+  const accountLoginTitle =
+    location.pathname === "/account/security" ? "Đăng nhập để quản lý bảo mật" :
+    location.pathname === "/account/profile" ? "Đăng nhập để xem hồ sơ" :
+    location.pathname === "/account/documents" ? "Đăng nhập để xem chứng từ" :
+    /^\/account(?:\/orders\/[^/]+)?$/.test(location.pathname) ? "Đăng nhập để xem đơn của bạn" : null;
   return (
-    <CartProvider key={`${authReady}:${user?.uid ?? "guest"}`} user={user} ready={authReady}>
+    <>
+    <OneTap user={user} ready={authReady} />
+    <AuthPageBoundary uid={user?.uid ?? null}>
+    <CartProvider user={user} ready={authReady}>
     <StaffMfaSetup user={user} signOut={signOut} busy={authBusy}>
       <AnalyticsConsent account={user?.uid ?? null} ready={authReady} />
-      <OneTap user={user} onError={setAuthError} />
+      <GoogleLoginDialog retry={() => void signIn()} />
+      <RiskVerification pageKey={location.key} uid={user?.uid ?? null} />
       <AuthFeedbackToast
         message={authError || redirectError}
         staff={isCrmPath(location.pathname)}
       />
       <ActionMfa pageKey={location.key} />
       <LoginChallenge
+        onRetry={() => void signIn()}
         onOpen={() => {
           setAuthError("");
           clearAuthFeedback();
@@ -325,7 +334,7 @@ export function App() {
         Đến nội dung chính
       </a>
       {!isCrmPath(location.pathname) && (
-        <SiteHeader user={user} signOut={signOut} busy={authBusy} />
+        <SiteHeader user={user} signIn={signIn} signOut={signOut} busy={authBusy} signInReady={authReady && configured} />
       )}
       <main
         id="main"
@@ -348,14 +357,24 @@ export function App() {
                 Đang khôi phục tài khoản…
               </LoadingState>
             )
+          ) : !user && accountLoginTitle ? (
+            <CrmAccessScreen
+              customerTitle={accountLoginTitle}
+              signIn={configured ? signIn : undefined}
+              busy={authBusy}
+              mfa={Boolean(challenge)}
+              error={configured ? authError || redirectError : "Đăng nhập chưa khả dụng."}
+            >
+              {import.meta.env.DEV && <EmulatorLogin />}
+            </CrmAccessScreen>
           ) : (
             <Routes>
+              <Route path="/join-staff" element={<StaffInvitationAccept key={user?.uid ?? "anonymous"} user={user} signIn={signIn} signOut={signOut} busy={authBusy} />} />
               <Route path="/" element={<Home />} />
               <Route
                 path="/request"
                 element={
                   <RequestForm
-                    key={user?.uid ?? "anonymous"}
                     user={user}
                     signIn={signIn}
                   />
@@ -405,7 +424,6 @@ export function App() {
                   <Account
                     key={user?.uid ?? "anonymous"}
                     user={user}
-                    signIn={signIn}
                   />
                 }
               />
@@ -415,7 +433,6 @@ export function App() {
                   <Account
                     key={user?.uid ?? "anonymous"}
                     user={user}
-                    signIn={signIn}
                   />
                 }
               />
@@ -426,11 +443,11 @@ export function App() {
               <Route path="/documents/shared" element={<SharedDocument />} />
               <Route path="/products" element={<Catalog kind="products" />} />
               <Route path="/cart" element={<CartPage signIn={signIn} />} />
-              <Route path="/checkout" element={<PurchaseCheckout key={user?.uid ?? "guest"} user={user} signIn={signIn} />} />
+              <Route path="/checkout" element={<PurchaseCheckout user={user} signIn={signIn} />} />
               <Route path="/checkout/payment/:id" element={<PurchasePayment key={user?.uid ?? "guest"} user={user} signIn={signIn} />} />
               <Route
                 path="/products/:slug/checkout"
-                element={<ProductCheckout key={user?.uid ?? "guest"} user={user} signIn={signIn} />}
+                element={<Navigate to=".." relative="path" replace />}
               />
               <Route path="/posts" element={<Catalog kind="posts" />} />
               <Route
@@ -492,19 +509,10 @@ export function App() {
         </Suspense>
       </main>
       {!isCrmPath(location.pathname) && <SiteFooter />}
-      {authReady && !isCrmPath(location.pathname) && (
-        <Ask
-          key={`${location.pathname}:${user?.uid ?? "anonymous"}`}
-          startCollapsed={
-            location.pathname.startsWith("/posts") ||
-            location.pathname.startsWith("/account") ||
-            location.pathname === "/request" ||
-            location.pathname === "/cart"
-          }
-        />
-      )}
     </StaffMfaSetup>
     </CartProvider>
+    </AuthPageBoundary>
+    </>
   );
 }
 function JourneyTimeline() {
@@ -620,9 +628,9 @@ function JourneyTimeline() {
     >
       <div className="journeyTop">
         <span>
-          Từ món hàng bạn muốn
+          Bạn chọn món,
           <br />
-          <strong>đến tận tay bạn.</strong>
+          <strong>chúng mình lo.</strong>
         </span>
       </div>
       <div className="journeyTrack">
@@ -633,23 +641,23 @@ function JourneyTimeline() {
           {[
             [
               "01",
-              "Bạn gửi yêu cầu",
-              "Tên sản phẩm hoặc link, số lượng, biến thể.",
+              "Chọn món",
+              "Chọn sản phẩm đã đăng hoặc gửi món cần mua hộ.",
             ],
             [
               "02",
-              "Xem và duyệt báo giá",
-              "Chi phí dự kiến và điều khoản trước khi cọc.",
+              "Xem giá và thanh toán",
+              "Xem tổng tiền, thanh toán toàn bộ.",
             ],
             [
               "03",
-              "Mua và kiểm hàng",
-              "Nhân viên mua hộ, nhận kho và đóng gói.",
+              "Mua và gửi hàng",
+              "Tiền được xác nhận, chúng mình mua hộ.",
             ],
             [
               "04",
-              "Thanh toán số dư, nhận hàng",
-              "Tổng cuối đã duyệt, trả đủ trước xuất gửi.",
+              "Nhận hàng",
+              "Theo dõi đơn, đợi hàng về tận nhà.",
             ],
           ].map(([n, t, d]) => (
             <li key={n}>
@@ -662,17 +670,9 @@ function JourneyTimeline() {
           ))}
         </ol>
       </div>
-      <div className="journeyFoot">
-        <span>
-          Cọc <strong>50%</strong>
-        </span>
-        <p>
-          Theo báo giá bạn đã chấp nhận.
-          <br />
-          Số dư tính theo chi phí cuối đã duyệt.
-        </p>
-      </div>
-      <p className="journeyIllustration">Minh họa quy trình mua hộ</p>
+      <Link className="journeyMore" to="/how-it-works">
+        Xem cách hoạt động <Icon />
+      </Link>
     </div>
   );
 }
@@ -683,34 +683,27 @@ function Home() {
       <section className="hero">
         <div className="heroCopy">
           <span className="eyebrow">
-            <span /> Mua hộ Mỹ · Nhật · Hàn
+            <span /> Mua hộ từ Mỹ
           </span>
           <h1>
-            Bạn chọn.
+            Chính hãng từ xa.
             <br />
-            Chúng mình lo
-            <br />
-            <span>phần còn lại.</span>
+            <span>Ưng ý về nhà.</span>
           </h1>
           <p>
-            Gửi tên hoặc link món hàng bạn muốn mua tại Mỹ, Nhật, Hàn. Nhận báo
-            giá rõ ràng trước khi quyết định.
+            Món bạn thích từ Mỹ — rõ nguồn gốc, an tâm chọn mua.
           </p>
-          <Link className="primary" to="/request">
-            Gửi yêu cầu mua hộ <Icon />
-          </Link>
-          <Link className="secondary" to="/how-it-works">
-            Xem cách hoạt động
-          </Link>
+          <div className="heroActions">
+            <Link className="primary" to="/products">
+              Xem sản phẩm <Icon />
+            </Link>
+            <Link className="secondary" to="/request">
+              Gửi yêu cầu mua hộ
+            </Link>
+          </div>
           <div className="origins">
             <span>
               Mỹ <b>US</b>
-            </span>
-            <span>
-              Nhật Bản <b>JP</b>
-            </span>
-            <span>
-              Hàn Quốc <b>KR</b>
             </span>
           </div>
         </div>
@@ -721,7 +714,7 @@ function Home() {
         <div className="sectionHeading">
           <div>
             <span className="eyebrow">Món hàng, không khoảng cách</span>
-            <h2 id="market-title">Bạn muốn mua từ đâu?</h2>
+            <h2 id="market-title">Mua hàng từ Mỹ</h2>
           </div>
           <Link className="browseLink" to="/products">
             Khám phá sản phẩm <Icon />
@@ -730,8 +723,6 @@ function Home() {
         <div className="marketGrid">
           {[
             ["US", "Mỹ", "Món bạn tìm, từ thương hiệu bạn thích."],
-            ["JP", "Nhật Bản", "Từ đồ dùng hằng ngày đến món sưu tầm."],
-            ["KR", "Hàn Quốc", "Khám phá phong cách và món đồ mới."],
           ].map(([code, title, copy]) => (
             <Link className="marketCard" key={code} to="/request">
               <div className="marketArt" data-market={code} aria-hidden="true">
@@ -764,22 +755,20 @@ function Home() {
           <article>
             <h3>Chưa có link cũng được</h3>
             <p>
-              Kể món bạn muốn mua và ngân sách. Mình sẽ trao đổi thêm trước khi
-              báo giá.
+              Nhập món cần mua và giá tham khảo, rồi kiểm tra giỏ trước khi
+              thanh toán.
             </p>
           </article>
           <article>
             <h3>Chi phí rõ ràng</h3>
             <p>
-              Giá hàng, phí mua hộ và vận chuyển ghi riêng. Khoản chưa chốt sẽ
-              ghi là ước tính.
+              Xem tổng tiền trong giỏ. Chi phí thay đổi cần bạn đồng ý trước.
             </p>
           </article>
           <article>
             <h3>Xem đơn ở một nơi</h3>
             <p>
-              Xem báo giá, thanh toán và tình trạng giao hàng ngay trong đơn của
-              bạn.
+              Xem thanh toán và tình trạng giao hàng ngay trong đơn của bạn.
             </p>
           </article>
         </div>
@@ -789,10 +778,8 @@ function Home() {
 }
 function Account({
   user,
-  signIn,
 }: {
   user: User | null;
-  signIn: () => Promise<void>;
 }) {
   const location = useLocation();
   const selectedId = location.pathname.match(
@@ -892,19 +879,7 @@ function Account({
             </LoadingState>
           }
         >
-          {import.meta.env.DEV && !user && <EmulatorLogin />}
-          {!user ? (
-            <div className="empty">
-              <h2>Đăng nhập để xem đơn của bạn</h2>
-              <button
-                className="primary"
-                disabled={!configured}
-                onClick={() => void signIn()}
-              >
-                Đăng nhập với Google
-              </button>
-            </div>
-          ) : space === "shipments" ? (
+          {!user ? null : space === "shipments" ? (
             <CustomerShipments uid={user.uid} />
           ) : space === "notifications" ? (
             <Notifications uid={user.uid} expanded />
@@ -1091,7 +1066,45 @@ function OrderCard({ order: o, uid }: { order: Order; uid: string }) {
               </div>
             ))}
           </section>
-          {o.purchaseKind === "catalog" && (
+          {o.orderPricing && (
+            <section aria-label="Chi tiết thanh toán">
+              <h2>Thanh toán chuyển khoản</h2>
+              <p role="status">
+                {o.paymentStatus === "paid"
+                  ? "Đã xác nhận thanh toán"
+                  : "Chờ xác nhận thanh toán"}
+              </p>
+              <dl className="prices">
+                <div>
+                  <dt>Tiền sản phẩm</dt>
+                  <dd>{money(o.orderPricing.goodsVnd)}</dd>
+                </div>
+                <div>
+                  <dt>Phí mua hộ phân bổ</dt>
+                  <dd>{money(o.orderPricing.serviceFeeVnd)}</dd>
+                </div>
+                <div>
+                  <dt>
+                    Phí gửi · {o.orderPricing.weightLb.toLocaleString("vi-VN")}{" "}
+                    lb
+                  </dt>
+                  <dd>{money(o.orderPricing.shippingVnd)}</dd>
+                </div>
+                <div>
+                  <dt>Tổng tiền khi đặt</dt>
+                  <dd>{money(o.orderPricing.totalVnd)}</dd>
+                </div>
+                {o.finalTotal !== undefined &&
+                  o.finalTotal !== o.orderPricing.totalVnd && (
+                    <div>
+                      <dt>Tổng sau điều chỉnh</dt>
+                      <dd>{money(o.finalTotal)}</dd>
+                    </div>
+                  )}
+              </dl>
+            </section>
+          )}
+          {o.purchaseKind === "catalog" && !o.orderPricing && (
             <section aria-label="Thanh toán sản phẩm niêm yết">
               <h2>Đặt mua theo giá niêm yết</h2>
               <p>
@@ -1157,20 +1170,23 @@ function OrderCard({ order: o, uid }: { order: Order; uid: string }) {
               Chấp nhận báo giá và điều khoản
             </button>
           )}
-          {o.deposit !== undefined && (
+          {o.deposit !== undefined && !o.orderPricing && (
             <p>
-              {o.upfront ? "Thanh toán ban đầu" : "Cọc cần xác nhận"}: <strong>{money(o.deposit)}</strong> · Đã thu
-              ròng: <strong>{money(o.collected - o.refunded)}</strong>
+              {o.upfront ? "Thanh toán ban đầu" : "Cọc cần xác nhận"}:{" "}
+              <strong>{money(o.deposit)}</strong> · Đã thu ròng:{" "}
+              <strong>{money(o.collected - o.refunded)}</strong>
             </p>
           )}
-          {o.consolidatedFreight && o.purchaseKind !== "catalog" && (
-            <p>
-              Cước quốc tế phân bổ từ lô gom:{" "}
-              {money(o.consolidatedFreight.amount)}. Tổng cuối cần được duyệt
-              trước khi xuất gửi.
-            </p>
-          )}
-          {o.finalTotal !== undefined && (
+          {o.consolidatedFreight &&
+            o.purchaseKind !== "catalog" &&
+            !o.orderPricing && (
+              <p>
+                Cước quốc tế phân bổ từ lô gom:{" "}
+                {money(o.consolidatedFreight.amount)}. Tổng cuối cần được duyệt
+                trước khi xuất gửi.
+              </p>
+            )}
+          {o.finalTotal !== undefined && !o.orderPricing && (
             <p>
               {o.purchaseKind === "catalog" ? "Tổng trọn gói" : "Tổng cuối"}:{" "}
               {money(o.finalTotal)} · Còn thu:{" "}

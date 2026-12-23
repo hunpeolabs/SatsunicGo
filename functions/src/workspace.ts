@@ -1,3 +1,9 @@
+import { invitationRecord } from "../../packages/domain/staff-invitation";
+import { invitationRef } from "./staff-invitations";
+import {
+  customerEvent,
+  customerEventFields,
+} from "./customer-notification-events";
 import { productInformationShape } from "../../packages/domain/product-information";
 import {
   catalogOptionsSchema,
@@ -14,7 +20,13 @@ import { z } from "zod";
 import { randomUUID, createHash } from "node:crypto";
 import { roles, money, type Role } from "../../packages/domain";
 import { normalizeCustomerName } from "../../packages/domain/crm";
-import { pilotReady, pilotLimits, verifyPilotProvider } from "./ai/ask-pilot";
+import { pilotLimits } from "./ai/ask-pilot";
+import { modelPausedError } from "./ai/model-pause";
+import {
+  customerAiLimits,
+  customerAiPolicySchema,
+  customerAiEnvironmentReady,
+} from "./ai/ask-production";
 const opts = {
   region: "asia-southeast1",
   maxInstances: 4,
@@ -325,12 +337,14 @@ export const workspaceCommand = onCall(opts, async (req) => {
         "saveStaffAccess",
         "savePricingPolicy",
         "saveAskPilotPolicy",
+        "saveAskCustomerPolicy",
       ]),
       operationId: z.string().uuid(),
       id: z
         .string()
         .regex(/^[a-zA-Z0-9-]{1,128}$/)
         .optional(),
+      invitationId: z.string().uuid().optional(),
       expectedVersion: z.number().int().nonnegative().optional(),
       payload: z.unknown(),
     })
@@ -348,9 +362,8 @@ export const workspaceCommand = onCall(opts, async (req) => {
     id = d.id ?? randomUUID(),
     hash = createHash("sha256").update(JSON.stringify(d)).digest("hex"),
     op = db.doc(`idempotencyKeys/${uid}-${d.operationId}`);
-  let providerReady = false;
   if (
-    d.action === "saveAskPilotPolicy" &&
+    ["saveAskPilotPolicy", "saveAskCustomerPolicy"].includes(d.action) &&
     (d.payload as { enabled?: unknown })?.enabled === true
   ) {
     const [access, profile] = await Promise.all([
@@ -374,7 +387,7 @@ export const workspaceCommand = onCall(opts, async (req) => {
         "Cần xác thực hai lớp gần đây.",
         { reason: "RECENT_MFA_REQUIRED" },
       );
-    providerReady = await verifyPilotProvider();
+    throw modelPausedError();
   }
   return db.runTransaction(async (tx) => {
     const [access, profile, oldOp, customerSaveFence] = await Promise.all([
@@ -411,6 +424,7 @@ export const workspaceCommand = onCall(opts, async (req) => {
         "savePricingPolicy",
         "saveStaffAccess",
         "saveAskPilotPolicy",
+        "saveAskCustomerPolicy",
       ].includes(d.action)
     )
       require(["OWNER"]);
@@ -424,10 +438,20 @@ export const workspaceCommand = onCall(opts, async (req) => {
       if (ticket.data()?.ownerId !== uid)
         require(["OWNER", "SUPPORT", "OPERATIONS_MANAGER"]);
     }
-    if (["saveStaffAccess", "saveAskPilotPolicy"].includes(d.action))
+    if (
+      [
+        "saveStaffAccess",
+        "saveAskPilotPolicy",
+        "saveAskCustomerPolicy",
+      ].includes(d.action)
+    )
       require(["OWNER"]);
     if (
-      ["saveStaffAccess", "saveAskPilotPolicy"].includes(d.action) &&
+      [
+        "saveStaffAccess",
+        "saveAskPilotPolicy",
+        "saveAskCustomerPolicy",
+      ].includes(d.action) &&
       process.env.FUNCTIONS_EMULATOR !== "true" &&
       !recentMfa(req.auth!.token, now)
     )
@@ -451,6 +475,42 @@ export const workspaceCommand = onCall(opts, async (req) => {
       data: Record<string, unknown> = {};
     try {
       switch (d.action) {
+        case "saveAskCustomerPolicy": {
+          require(["OWNER"]);
+          if (
+            d.id ||
+            !customerAiEnvironmentReady(
+              (db as unknown as { projectId?: unknown }).projectId,
+            )
+          )
+            throw new HttpsError(
+              "failed-precondition",
+              "Chưa thể cập nhật AI cho khách hàng.",
+            );
+          const payload = z
+            .object({
+              enabled: z.boolean(),
+              audience: z.enum(["owner-canary", "customers"]),
+            })
+            .strict()
+            .parse(d.payload);
+          if (payload.enabled) throw modelPausedError();
+          collection = "settings";
+          data = {
+            schemaVersion: 1,
+            enabled: payload.enabled,
+            audience: payload.audience,
+            canaryUid: uid,
+            maxBudgetVnd: customerAiLimits.maxBudgetVnd,
+            releaseId: customerAiLimits.releaseId,
+            activatedAt: now,
+            expiresAt: Math.min(
+              now + customerAiLimits.windowMs,
+              customerAiLimits.pricingExpiresAt,
+            ),
+          };
+          break;
+        }
         case "saveAskPilotPolicy": {
           require(["OWNER"]);
           if (d.id)
@@ -462,11 +522,7 @@ export const workspaceCommand = onCall(opts, async (req) => {
             .object({ enabled: z.boolean() })
             .strict()
             .parse(d.payload);
-          if (payload.enabled && (!providerReady || !pilotReady(now)))
-            throw new HttpsError(
-              "failed-precondition",
-              "Chưa xác minh provider cho đợt thử.",
-            );
+          if (payload.enabled) throw modelPausedError();
           collection = "settings";
           data = {
             enabled: payload.enabled,
@@ -677,15 +733,33 @@ export const workspaceCommand = onCall(opts, async (req) => {
     const entityId =
       d.action === "saveProfile"
         ? uid
-        : d.action === "saveAskPilotPolicy"
-          ? "askPaidPilot"
-          : d.action === "savePricingPolicy"
-            ? "pricing"
-            : id;
+        : d.action === "saveAskCustomerPolicy"
+          ? "askCustomerAi"
+          : d.action === "saveAskPilotPolicy"
+            ? "askPaidPilot"
+            : d.action === "savePricingPolicy"
+              ? "pricing"
+              : id;
     if (d.action === "saveStaffAccess" && !d.id)
       throw new HttpsError("invalid-argument", "Cần định danh nhân viên.");
     const ref = db.doc(`${collection}/${entityId}`),
       old = await tx.get(ref);
+    if (d.action === "saveStaffAccess") {
+      const targetProfile = await tx.get(db.doc(`users/${entityId}`));
+      if (targetProfile.get("locked"))
+        throw new HttpsError("permission-denied", "Tài khoản nhân viên đang bị khóa.");
+      if (old.get("departedAt") && data.active === true)
+        throw new HttpsError("failed-precondition", "Nhân viên đã nghỉ việc. Cần tiếp nhận lại trước khi cấp quyền làm việc.");
+      if (!old.exists) {
+        if (!d.invitationId)
+          throw new HttpsError("failed-precondition", "Nhân viên cần chấp nhận lời mời trước khi được phân quyền.");
+        const invitation = await tx.get(invitationRef(db, d.invitationId));
+        const accepted = invitationRecord.safeParse(invitation.data());
+        if (!accepted.success || accepted.data.state !== "accepted" || accepted.data.acceptedUid !== entityId || !Number.isSafeInteger(accepted.data.acceptedAt))
+          throw new HttpsError("failed-precondition", "Nhân viên cần chấp nhận lời mời trước khi được phân quyền.");
+        data.joinedAt = accepted.data.acceptedAt;
+      }
+    }
     if (["openTicket"].includes(d.action) && old.exists)
       throw new HttpsError("already-exists", "Hội thoại đã tồn tại.");
     if (old.exists && old.data()?.version !== d.expectedVersion)
@@ -705,19 +779,42 @@ export const workspaceCommand = onCall(opts, async (req) => {
     )
       throw new HttpsError("permission-denied", "Không thể truy cập dữ liệu.");
     if (d.action === "saveContent") {
-      let mediaRef;
-      if (data.mediaId) {
-        mediaRef = db.doc(`contentMedia/${data.mediaId}`);
-        const media = await tx.get(mediaRef);
+      if (
+        collection === "products" &&
+        data.orderable === true &&
+        (!old.exists ||
+          old.get("orderable") !== true ||
+          old.get("listedPrice") !== data.listedPrice ||
+          old.get("market") !== data.market) &&
+        (data.market !== "US" || !data.weightLb)
+      )
+        throw new HttpsError(
+          "invalid-argument",
+          "Chọn sản phẩm Mỹ và nhập cân nặng mỗi sản phẩm (lb).",
+        );
+      const mediaIds = [
+        ...new Set(
+          [
+            data.mediaId,
+            ...(Array.isArray(data.galleryMediaIds)
+              ? data.galleryMediaIds
+              : []),
+          ].filter((id): id is string => typeof id === "string"),
+        ),
+      ];
+      const mediaRefs = mediaIds.map((id) => db.doc(`contentMedia/${id}`));
+      const mediaRows = mediaRefs.length ? await tx.getAll(...mediaRefs) : [];
+      for (const media of mediaRows) {
         if (
           !media.exists ||
-          (media.data()?.contentId && media.data()?.contentId !== entityId)
+          (media.get("contentId") && media.get("contentId") !== entityId) ||
+          (media.get("contentKind") && media.get("contentKind") !== collection)
         )
           throw new HttpsError(
             "failed-precondition",
             "Ảnh không tồn tại hoặc đã gắn với nội dung khác.",
           );
-        data.mediaAlt = media.data()?.alt;
+        if (media.id === data.mediaId) data.mediaAlt = media.get("alt");
       }
 
       const slugRef = db.doc(`contentSlugs/${collection}-${data.slug}`),
@@ -727,7 +824,7 @@ export const workspaceCommand = onCall(opts, async (req) => {
       if (old.exists && old.data()?.slug !== data.slug)
         tx.delete(db.doc(`contentSlugs/${collection}-${old.data()?.slug}`));
       tx.set(slugRef, { contentId: entityId });
-      if (mediaRef)
+      for (const mediaRef of mediaRefs)
         tx.update(mediaRef, {
           contentId: entityId,
           contentKind: collection,
@@ -760,6 +857,18 @@ export const workspaceCommand = onCall(opts, async (req) => {
           action: "replyTicket",
           state: "queued",
           createdAt: now,
+          ...customerEventFields(() =>
+            customerEvent(
+              "support_reply",
+              {
+                ownerId: old.data()!.ownerId,
+                entityId,
+                entityVersion: (old.data()?.version ?? 0) + 1,
+                occurredAt: now,
+              },
+              { ticketRef: entityId },
+            ),
+          ),
         });
       data = { status: data.status };
     }
@@ -814,13 +923,16 @@ export const readOwnerConfiguration = onCall(opts, async (req) => {
   if (!req.auth?.uid)
     throw new HttpsError("unauthenticated", "Đăng nhập để tiếp tục.");
   const db = getFirestore(),
-    [access, user, policy, pilot, budget] = await Promise.all([
-      db.doc(`staffAccess/${req.auth.uid}`).get(),
-      db.doc(`users/${req.auth.uid}`).get(),
-      db.doc("settings/pricing").get(),
-      db.doc("settings/askPaidPilot").get(),
-      db.doc("aiPilotBudget/lifetime").get(),
-    ]);
+    [access, user, policy, pilot, budget, customerPolicy, customerBudget] =
+      await Promise.all([
+        db.doc(`staffAccess/${req.auth.uid}`).get(),
+        db.doc(`users/${req.auth.uid}`).get(),
+        db.doc("settings/pricing").get(),
+        db.doc("settings/askPaidPilot").get(),
+        db.doc("aiPilotBudget/lifetime").get(),
+        db.doc("settings/askCustomerAi").get(),
+        db.doc("aiCustomerBudget/lifetime").get(),
+      ]);
   if (
     access.data()?.active !== true ||
     access.data()?.locked ||
@@ -830,14 +942,30 @@ export const readOwnerConfiguration = onCall(opts, async (req) => {
   )
     throw new HttpsError("permission-denied", "Cần quyền chủ doanh nghiệp.");
   const data = policy.data();
+  const customer = customerAiPolicySchema.safeParse(customerPolicy.data());
+  const customerReserved = !customerBudget.exists
+    ? 0
+    : customerBudget.data()?.reservedVnd;
   return {
+    customerAi: {
+      enabled: false,
+      version: customerPolicy.data()?.version ?? null,
+      audience: customer.success ? customer.data.audience : null,
+      ready: false,
+      canPromote: false,
+      maxBudgetVnd: customerAiLimits.maxBudgetVnd,
+      reservedVnd:
+        Number.isSafeInteger(customerReserved) &&
+        customerReserved >= 0 &&
+        customerReserved <= customerAiLimits.maxBudgetVnd
+          ? customerReserved
+          : null,
+      expiresAt: customer.success ? customer.data.expiresAt : null,
+    },
     askPilot: {
-      enabled:
-        pilot.data()?.enabled === true &&
-        pilot.data()?.pilotUid === req.auth.uid &&
-        Number(pilot.data()?.expiresAt) > Date.now(),
+      enabled: false,
       version: pilot.data()?.version ?? null,
-      ready: await verifyPilotProvider(),
+      ready: false,
       maxBudgetVnd: 10000,
       reservedVnd: !budget.exists
         ? 0

@@ -1,13 +1,13 @@
 import { notify } from "../../shared/feedback";
-import "../crm/customer-workspace095.css";
-import "../crm/support-care-empty.css";
+import "../commerce-admin/customer-workspace095.css";
+import "../commerce-admin/support-care-empty.css";
 import { LoadingState } from "../../shared/Loading";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { callService, db } from "../../shared/firebase";
 import { doc, getDocFromServer } from "firebase/firestore";
 import { createRequestSequence } from "../content/editor-state";
-import { CrmHeading, CrmIcon, CrmState } from "../crm/CrmPresentation";
+import { CrmHeading, CrmIcon, CrmState } from "../commerce-admin/CrmPresentation";
 type Message = {
   id: string;
   text: string;

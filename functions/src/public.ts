@@ -1,3 +1,11 @@
+import { isPurchaseMarketActive } from "../../packages/domain/service-availability";
+import * as logger from "firebase-functions/logger";
+import { publicDiscoveryCache } from "./public-discovery";
+import { privacyHtml } from "./public-privacy";
+import {
+  publicMetadata,
+  serializeSchema,
+} from "../../packages/domain/public-seo";
 import { readPublicShippingRates } from "./shipping-rates";
 import { bodyText } from "../../packages/domain/blog-studio";
 import { richContentHtml } from "../../packages/domain/rich-content-html";
@@ -59,49 +67,39 @@ export function contentHtml(
     assets?.css
       .map((path) => `<link rel="stylesheet" href="${path}">`)
       .join("") ?? "";
+  const metadata = publicMetadata(
+    path,
+    {
+      title,
+      body,
+      seoTitle: seo?.title,
+      seoDescription: seo?.description,
+      mediaId: media?.id,
+      listedPrice,
+    },
+    process.env.PUBLIC_ORIGIN,
+  );
   const t = escapeHtml(title),
-    metaTitle = escapeHtml(seo?.title ?? title),
-    description = escapeHtml(seo?.description ?? body.slice(0, 160)),
-    safePath = escapeHtml(
-      new URL(path, process.env.PUBLIC_ORIGIN ?? "https://satsunicgo.web.app")
-        .href,
-    );
+    metaTitle = escapeHtml(metadata.title),
+    description = escapeHtml(metadata.description),
+    safePath = escapeHtml(metadata.canonical ?? "");
   const image =
-    media && /^[a-zA-Z0-9-]{1,80}$/.test(media.id)
+    metadata.image && media
       ? `<img src="/media/${media.id}" alt="${escapeHtml(media.alt)}" loading="lazy" style="max-width:100%;height:auto">`
       : "";
-  const jsonLd = JSON.stringify({
-    "@context": "https://schema.org",
-    "@type": path.startsWith("/products/") ? "Product" : "Article",
-    ...(path.startsWith("/products/") ? { name: title } : { headline: title }),
-    description: body.slice(0, 160),
-    url: new URL(
-      path,
-      process.env.PUBLIC_ORIGIN ?? "https://satsunicgo.web.app",
-    ).href,
-    inLanguage: "vi",
-    ...(listedPrice
-      ? {
-          offers: {
-            "@type": "Offer",
-            price: listedPrice,
-            priceCurrency: "VND",
-            url: new URL(
-              path,
-              process.env.PUBLIC_ORIGIN ?? "https://satsunicgo.web.app",
-            ).href,
-          },
-        }
-      : {}),
-  }).replaceAll("<", "\\u003c");
-  return `<!doctype html><html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><title>${metaTitle} · SatsunicGo</title><meta name="description" content="${description}"><meta property="og:title" content="${metaTitle}"><meta property="og:description" content="${description}"><meta property="og:type" content="${path.startsWith("/products/") ? "website" : "article"}"><meta property="og:url" content="${safePath}"><link rel="canonical" href="${safePath}"><meta name="twitter:card" content="summary"><script type="application/ld+json">${jsonLd}</script>${styles}${boot}<style>body{font:17px/1.8 Arial,sans-serif;color:#111c35;max-width:900px;padding:32px;margin:auto}a{color:#163cff}header{padding-bottom:32px;border-bottom:1px solid #e2e6ef}h1{font-size:42px;line-height:1.2;font-weight:600}p{white-space:pre-wrap;overflow-wrap:anywhere}</style></head><body><div id="root"><header><a href="/">SatsunicGo</a> · <a href="/products">Sản phẩm</a> · <a href="/posts">Bài viết</a></header><main><h1>${t}</h1>${image}${
-    richBody
-      ? richContentHtml(richBody)
-      : body
-          .split("\n\n")
-          .map((p) => `<p>${escapeHtml(p)}</p>`)
-          .join("")
-  }<a href="/request">${path === "/restricted" ? "Nhờ kiểm tra sản phẩm" : "Gửi yêu cầu mua hộ"}</a></main><footer><a href="/privacy">Quyền riêng tư</a></footer></div></body></html>`;
+  const jsonLd = metadata.schema
+    ? `<script type="application/ld+json">${serializeSchema(metadata.schema)}</script>`
+    : "";
+  return `<!doctype html><html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><title>${metaTitle}</title><meta name="description" content="${description}"><meta property="og:title" content="${metaTitle}"><meta property="og:description" content="${description}"><meta property="og:type" content="${metadata.article ? "article" : "website"}">${metadata.canonical ? `<meta property="og:url" content="${safePath}"><link rel="canonical" href="${safePath}">` : ""}<meta name="robots" content="${metadata.indexable ? "index,follow" : "noindex,follow"}"><meta name="twitter:card" content="${metadata.image ? "summary_large_image" : "summary"}">${metadata.image ? `<meta property="og:image" content="${escapeHtml(metadata.image)}"><meta name="twitter:image" content="${escapeHtml(metadata.image)}">` : ""}${jsonLd}${styles}${boot}<style>.publicFallback{font:17px/1.8 Arial,sans-serif;color:#111c35;max-width:900px;padding:32px;margin:auto;box-sizing:border-box}.publicFallback a{color:#163cff}.publicFallback header{padding-bottom:32px;border-bottom:1px solid #e2e6ef}.publicFallback h1{font-size:42px;line-height:1.2;font-weight:600}.publicFallback p{white-space:pre-wrap;overflow-wrap:anywhere}.publicFallback table{width:100%;border-collapse:collapse}.publicFallback td,.publicFallback th{text-align:left;padding:8px;vertical-align:top;overflow-wrap:anywhere}</style></head><body><div id="root"><div class="publicFallback"><header><a href="/">SatsunicGo</a> · <a href="/products">Sản phẩm</a> · <a href="/posts">Bài viết</a></header><main><h1>${t}</h1>${image}${
+    path.split("?")[0] === "/privacy"
+      ? privacyHtml(escapeHtml)
+      : richBody
+        ? richContentHtml(richBody)
+        : body
+            .split("\n\n")
+            .map((p) => `<p>${escapeHtml(p)}</p>`)
+            .join("")
+  }<a href="/request">${path === "/restricted" ? "Nhờ kiểm tra sản phẩm" : "Gửi yêu cầu mua hộ"}</a></main><footer><a href="/privacy">Quyền riêng tư</a></footer></div></div></body></html>`;
 }
 export const publicPage = onRequest(
   { region: "asia-southeast1", maxInstances: 3, concurrency: 30 },
@@ -113,7 +111,7 @@ export const publicPage = onRequest(
       pageAssets()?.csp ??
         "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
     );
-    if (req.path === "/fees") {
+    if (req.path.replace(/\/+$/, "") === "/fees") {
       try {
         const { config } = await readPublicShippingRates();
         const html = contentHtml(
@@ -155,9 +153,12 @@ export const publicPage = onRequest(
       }
       return;
     }
-    const copy = publicCopy[req.path.replace(/^\//, "")];
-    if (copy && !["membership", "support"].includes(req.path.slice(1))) {
-      res.type("html").send(contentHtml(copy[0], copy[1], req.path));
+    const copyKey = req.path.replace(/^\//, "").replace(/\/+$/, "");
+    const copy = Object.hasOwn(publicCopy, copyKey)
+      ? publicCopy[copyKey]
+      : undefined;
+    if (copy) {
+      res.type("html").send(contentHtml(copy[0], copy[1], `/${copyKey}`));
       return;
     }
     const match = req.path.match(
@@ -179,30 +180,36 @@ export const publicPage = onRequest(
       if (slug) q = q.where("slug", "==", slug);
       const after =
         typeof req.query.after === "string" ? req.query.after : undefined;
-      if (after && !/^[a-zA-Z0-9-]{1,80}$/.test(after)) {
+      const studioAfter =
+        typeof req.query.studioAfter === "string"
+          ? req.query.studioAfter
+          : undefined;
+      if (
+        ["after", "studioAfter"].some(
+          (key) =>
+            req.query[key] !== undefined &&
+            (typeof req.query[key] !== "string" ||
+              !/^[a-zA-Z0-9-]{1,80}$/.test(req.query[key] as string)),
+        )
+      ) {
         res.status(400).send("Trang không hợp lệ.");
         return;
       }
-      if (kind === "products" && !slug) {
+      if (!slug) {
         q = q.orderBy(FieldPath.documentId());
         if (after) q = q.startAfter(after);
       }
       const legacyDocs = await q.limit(slug ? 1 : 30).get();
+      let studioQuery = db
+        .collection("blogPublished")
+        .where("status", "==", "published");
+      if (slug) studioQuery = studioQuery.where("slug", "==", slug);
+      else {
+        studioQuery = studioQuery.orderBy(FieldPath.documentId());
+        if (studioAfter) studioQuery = studioQuery.startAfter(studioAfter);
+      }
       const studioDocs =
-        kind === "posts"
-          ? await (
-              slug
-                ? db
-                    .collection("blogPublished")
-                    .where("status", "==", "published")
-                    .where("slug", "==", slug)
-                : db
-                    .collection("blogPublished")
-                    .where("status", "==", "published")
-            )
-              .limit(slug ? 1 : 30)
-              .get()
-          : null;
+        kind === "posts" ? await studioQuery.limit(slug ? 1 : 30).get() : null;
       const combined = [
         ...(studioDocs?.docs ?? []),
         ...legacyDocs.docs.filter(
@@ -213,7 +220,12 @@ export const publicPage = onRequest(
         ),
       ];
       const docs = { docs: combined, size: combined.length };
-      if (slug && !docs.size) {
+      if (
+        slug &&
+        (!docs.size ||
+          (kind === "products" &&
+            !isPurchaseMarketActive(docs.docs[0].data().market)))
+      ) {
         res.status(404).send("Không tìm thấy trang.");
         return;
       }
@@ -226,8 +238,8 @@ export const publicPage = onRequest(
               typeof d.body === "string" ? d.body : bodyText(d.body),
               ...(kind === "products"
                 ? [
-                    catalogProductSchema.safeParse(d).success
-                      ? `Giá niêm yết trọn gói: ${Number(d.listedPrice).toLocaleString("vi-VN")} ₫ / sản phẩm. Thanh toán toàn bộ để SatsunicGo mua hộ.`
+                    Boolean(d.weightLb) && catalogProductSchema.safeParse(d).success
+                      ? `Giá sản phẩm: ${Number(d.listedPrice).toLocaleString("vi-VN")} ₫ / sản phẩm. Phí mua hộ và vận chuyển tính theo đơn.`
                       : "Sản phẩm này chưa mở đặt mua.",
                   ]
                 : []),
@@ -243,8 +255,15 @@ export const publicPage = onRequest(
             d.mediaId
               ? { id: d.mediaId, alt: d.mediaAlt ?? "Ảnh minh họa nội dung" }
               : undefined,
-            { title: d.seoTitle, description: d.seoDescription },
-            kind === "products" && catalogProductSchema.safeParse(d).success
+            {
+              title: d.seoTitle,
+              description:
+                (typeof d.seoDescription === "string"
+                  ? d.seoDescription.trim()
+                  : "") ||
+                (typeof d.body === "string" ? d.body : bodyText(d.body)),
+            },
+            kind === "products" && Boolean(d.weightLb) && catalogProductSchema.safeParse(d).success
               ? d.listedPrice
               : undefined,
             kind === "posts" && typeof d.body === "object" ? d.body : undefined,
@@ -264,13 +283,27 @@ export const publicPage = onRequest(
             : String(d.data().content ?? ""),
         featured: d.data().featured as boolean | undefined,
       }));
-      const rows = legacy;
+      const rows =
+        kind === "products"
+          ? legacy.filter((row) =>
+              isPurchaseMarketActive((row as { market?: unknown }).market),
+            )
+          : legacy;
       const html = contentHtml(
         title,
         rows.length
-          ? "Sản phẩm có giá niêm yết: chọn và thanh toán toàn bộ để nhân viên mua hộ. Hàng ngoài danh mục: gửi yêu cầu, chờ báo giá và thanh toán hai đợt."
+          ? kind === "posts"
+            ? "Bài viết đã xuất bản của SatsunicGo."
+            : "Sản phẩm có giá niêm yết: chọn và thanh toán toàn bộ để nhân viên mua hộ. Hàng ngoài danh mục: nhập sản phẩm và giá tham khảo, kiểm tra giỏ và thanh toán toàn bộ số tiền hiển thị; nhân viên mua hộ sau khi tiền được xác nhận. Thay đổi sản phẩm hoặc chi phí cần khách hàng đồng ý trước."
           : "Chưa có nội dung đã xuất bản.",
-        req.path,
+        req.path +
+          (() => {
+            const params = new URLSearchParams();
+            if (after) params.set("after", after);
+            if (kind === "posts" && studioAfter)
+              params.set("studioAfter", studioAfter);
+            return params.size ? `?${params}` : "";
+          })(),
       ).replace(
         "</main>",
         rows
@@ -279,8 +312,16 @@ export const publicPage = onRequest(
               `<article><h2><a href="/${kind}/${escapeHtml(d.slug)}">${escapeHtml(d.title)}</a></h2><p>${escapeHtml(String(d.body).slice(0, 200))}</p></article>`,
           )
           .join("") +
-          (kind === "products" && docs.size === 30
-            ? `<a href="/products?after=${encodeURIComponent(docs.docs.at(-1)!.id)}">Xem thêm sản phẩm</a>`
+          (legacyDocs.size === 30 || studioDocs?.size === 30
+            ? (() => {
+                const next = new URLSearchParams();
+                const legacyCursor = legacyDocs.docs.at(-1)?.id ?? after;
+                const studioCursor = studioDocs?.docs.at(-1)?.id ?? studioAfter;
+                if (legacyCursor) next.set("after", legacyCursor);
+                if (kind === "posts" && studioCursor)
+                  next.set("studioAfter", studioCursor);
+                return `<a href="/${kind}?${escapeHtml(next.toString())}">${kind === "products" ? "Xem thêm sản phẩm" : "Xem thêm bài viết"}</a>`;
+              })()
             : "") +
           "</main>",
       );
@@ -290,6 +331,7 @@ export const publicPage = onRequest(
     }
   },
 );
+const readDiscovery = publicDiscoveryCache();
 export const publicDiscovery = onRequest(
   { region: "asia-southeast1", maxInstances: 2, concurrency: 20 },
   async (req, res) => {
@@ -309,35 +351,34 @@ export const publicDiscovery = onRequest(
       return;
     }
     try {
-      const db = getFirestore(),
-        rows = await Promise.all(
-          ["products", "posts", "blogPublished"].map(async (kind) => ({
-            kind: kind === "blogPublished" ? "posts" : kind,
-            rows: await db
-              .collection(kind)
-              .where("status", "==", "published")
-              .limit(200)
-              .get(),
-          })),
-        );
-      const urls = [
-        "/",
-        "/how-it-works",
-        "/fees",
-        "/products",
-        "/posts",
-        ...rows.flatMap(({ kind, rows }) =>
-          rows.docs
-            .filter((d) => /^[a-z0-9-]{2,100}$/.test(d.data().slug))
-            .map((d) => `/${kind}/${d.data().slug}`),
-        ),
-      ];
+      const db = getFirestore();
+      const urls = await readDiscovery(async (source, after, size) => {
+        let query = db
+          .collection(source)
+          .where("status", "==", "published")
+          .orderBy(FieldPath.documentId())
+          .select("slug");
+        if (after) query = query.startAfter(after);
+        const snapshot = await query.limit(size).get();
+        return snapshot.docs.map((doc) => ({
+          id: doc.id,
+          slug: doc.get("slug"),
+        }));
+      });
       res
         .type("application/xml")
         .send(
           `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((path) => `<url><loc>${escapeHtml(new URL(path, origin).href)}</loc></url>`).join("")}</urlset>`,
         );
-    } catch {
+    } catch (error) {
+      const code =
+        error instanceof Error &&
+        ["DISCOVERY_CAPACITY_EXCEEDED", "DISCOVERY_CURSOR_STALLED"].includes(
+          error.message,
+        )
+          ? error.message
+          : "DISCOVERY_DEPENDENCY_FAILED";
+      logger.warn("public_discovery_failed", { code });
       res.status(503).end();
     }
   },

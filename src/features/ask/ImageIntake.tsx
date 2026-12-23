@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { AskImage } from "../../../packages/domain/ask-images";
-import { callService } from "../../shared/firebase";
+import { auth, callService } from "../../shared/firebase";
 
-type Photo = AskImage & { id: string; preview: string; sent?: boolean };
+type Photo = AskImage & {
+  id: string;
+  preview: string;
+  sent?: boolean;
+  ownerId: string | null;
+};
 export function useAskImages({
   uid,
   orderId,
@@ -46,7 +51,14 @@ export function useAskImages({
     previousConversation.current = conversationId;
   }, [uid, conversationId, orderId]);
   async function attach(selected: Photo[], id: string) {
+    const scope = context.current,
+      expectedUid = uid;
+    const admitted = () =>
+      !!expectedUid &&
+      context.current === scope &&
+      auth?.currentUser?.uid === expectedUid;
     for (const p of selected) {
+      if (!admitted()) throw Error("ASK_IMAGE_OWNER_CHANGED");
       if (uploaded.current.has(`${id}:${p.id}`)) continue;
       await callService("uploadOrderImage", {
         orderId: id,
@@ -56,6 +68,7 @@ export function useAskImages({
         base64: p.base64,
         description: "Product reference supplied in Ask",
       });
+      if (!admitted()) throw Error("ASK_IMAGE_OWNER_CHANGED");
       uploaded.current.add(`${id}:${p.id}`);
     }
   }
@@ -65,10 +78,12 @@ export function useAskImages({
       return;
     }
     if (!uid || !orderId || !photos.length) return;
+    const ownedPhotos = photos.filter((photo) => photo.ownerId === uid);
+    if (!ownedPhotos.length) return;
     const scope = context.current;
     let cancelled = false;
     setAttachmentPending(true);
-    void attach(photos, orderId)
+    void attach(ownedPhotos, orderId)
       .then(() => {
         if (!cancelled && context.current === scope) {
           setError("");
@@ -104,7 +119,11 @@ export function useAskImages({
   const renderedIds = new Set(photos.filter((p) => !p.sent).map((p) => p.id));
   async function add(files: File[]) {
     if (attachmentsBlocked) {
-      setError(vi ? "Mở đơn đang tra cứu trước khi gửi ảnh cho đúng đơn." : "Open the tracked order before attaching images to it.");
+      setError(
+        vi
+          ? "Mở đơn đang tra cứu trước khi gửi ảnh cho đúng đơn."
+          : "Open the tracked order before attaching images to it.",
+      );
       return;
     }
     if (processing.current) return;
@@ -147,14 +166,16 @@ export function useAskImages({
         const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
         canvas.width = Math.max(1, Math.round(bitmap.width * scale));
         canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        canvas
-          .getContext("2d")!
-          .drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const drawing = canvas.getContext("2d")!;
+        drawing.fillStyle = "#ffffff";
+        drawing.fillRect(0, 0, canvas.width, canvas.height);
+        drawing.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
         bitmap.close();
         const preview = canvas.toDataURL("image/jpeg", 0.9);
         if (preview.length > 2800000) throw Error("image");
         next.push({
           id: crypto.randomUUID(),
+          ownerId: uid ?? null,
           mime: "image/jpeg",
           base64: preview.split(",")[1],
           preview,
@@ -178,7 +199,11 @@ export function useAskImages({
     const selected = photos.filter((p) => !p.sent);
     if (!selected.length) return [];
     if (attachmentsBlocked) {
-      setError(vi ? "Mở đơn đang tra cứu trước khi gửi ảnh cho đúng đơn." : "Open the tracked order before attaching images to it.");
+      setError(
+        vi
+          ? "Mở đơn đang tra cứu trước khi gửi ảnh cho đúng đơn."
+          : "Open the tracked order before attaching images to it.",
+      );
       return null;
     }
     if (!uid) {
@@ -209,6 +234,7 @@ export function useAskImages({
     }
   }
   return {
+    hasReferencePhotos: photos.length > 0,
     photos: photos.filter((p) => !p.sent),
     error,
     working: working || attachmentPending,

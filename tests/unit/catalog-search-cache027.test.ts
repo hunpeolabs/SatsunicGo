@@ -21,6 +21,7 @@ function snapshot(count: number, match = true, stale = false) {
         title: match ? "Cream" : "Oil",
         slug: `product-${index}`,
         status: "published",
+        market: "US",
       }),
     })),
   };
@@ -265,6 +266,7 @@ it("keeps exact strength and continuation separate while reusing identical publi
     title: "vitamin c 1000 mg",
     slug: "vitamin-c",
     status: "published",
+    market: "US",
   });
   mock.getDocs.mockResolvedValue(data);
   const { searchPublishedCatalog } =
@@ -277,4 +279,23 @@ it("keeps exact strength and continuation separate while reusing identical publi
   expect(mock.getDocs).toHaveBeenCalledTimes(2);
   await search("vitamin c 1000 mg");
   expect(mock.getDocs).toHaveBeenCalledTimes(2);
+});
+
+it("filters paused markets before returning cached Ask catalog results", async () => {
+  const mixed = snapshot(3);
+  const markets = ["JP", "US", "KR"];
+  mixed.docs = mixed.docs.map((doc, i) => ({
+    ...doc,
+    data: () => ({ ...doc.data(), market: markets[i] }),
+  }));
+  mock.getDocs.mockResolvedValue(mixed);
+  const { searchPublishedCatalog } =
+    await import("../../src/features/ask/catalog-search");
+  const result = await searchPublishedCatalog(
+    "cream",
+    new AbortController().signal,
+  );
+  expect(result.rows).toHaveLength(1);
+  expect(result.rows[0].market).toBe("US");
+  expect(result.hasMore).toBe(false);
 });

@@ -38,12 +38,7 @@ export function CatalogChat({
         className={styles.inlineForm}
         onSubmit={(event) => {
           event.preventDefault();
-          if (
-            valid &&
-            commerce.user &&
-            !commerce.busy &&
-            !commerce.pendingOperation
-          )
+          if (valid && !commerce.busy && !commerce.pendingOperation)
             onConfirm();
         }}
       >
@@ -104,13 +99,13 @@ export function CatalogChat({
         )}
         <p>
           {vi
-            ? "Anh/chị có thể sửa bằng chat, ví dụ “số lượng 2”. Kiểm tra mẫu và tổng tiền, rồi nhắn “xác nhận lựa chọn và tạo đơn”."
-            : "Edit by chat: “quantity 2”. Review the variant and total, then type “confirm selection and create order”."}
+            ? "Anh/chị có thể sửa bằng chat, ví dụ “số lượng 2”. Kiểm tra mẫu và tổng tiền, rồi nhắn “xác nhận lựa chọn và thêm vào giỏ”."
+            : "Edit by chat: “quantity 2”. Review the variant and total, then type “confirm selection and add to cart”."}
         </p>
         <p>
           {vi
-            ? "Giá được kiểm tra lại khi tạo đơn. Hàng trong danh mục thanh toán đủ trước khi xử lý."
-            : "The price is checked again when creating the order. Catalog orders require full payment before processing."}{" "}
+            ? "Giá được kiểm tra lại khi thêm vào giỏ. Bạn kiểm tra các món và người nhận trước khi thanh toán toàn bộ."
+            : "The price is checked again when adding to your cart. Review items and recipient details before paying in full."}{" "}
           {vi ? "Điều khoản" : "Terms"}: {p.termsVersion}
         </p>
         {!valid && (
@@ -122,14 +117,9 @@ export function CatalogChat({
         )}
         <button
           type="submit"
-          disabled={
-            !valid ||
-            !commerce.user ||
-            commerce.busy ||
-            !!commerce.pendingOperation
-          }
+          disabled={!valid || commerce.busy || !!commerce.pendingOperation}
         >
-          {vi ? "Kiểm tra lựa chọn" : "Review selection"}
+          {vi ? "Thêm vào giỏ" : "Add to cart"}
         </button>
       </form>
     </section>

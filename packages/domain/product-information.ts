@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { weightLbSchema } from "./us-purchase";
 export const productSourceUrl = z
   .string()
   .max(2048)
@@ -16,6 +17,13 @@ export const productSourceUrl = z
     }
   });
 export const productInformationShape = {
+  weightLb: weightLbSchema.optional(),
+  ingredients: z.string().trim().max(4000).optional(),
+  galleryMediaIds: z
+    .array(z.string().regex(/^[a-zA-Z0-9-]{1,80}$/))
+    .max(8)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional(),
   manufacturingOrigin: z.string().trim().max(200).optional(),
   brand: z.string().trim().max(120).optional(),
   productSummary: z.string().trim().max(500).optional(),

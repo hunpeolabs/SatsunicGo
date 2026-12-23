@@ -5,8 +5,8 @@ import { ContentEditor } from "../../../../src/features/content/ContentEditor";
 import { ProductReviewModeration } from "../../../../src/features/content/ProductReviewModeration";
 import "../../../../src/styles/global.css";
 import "../../../../src/styles/public-ux.css";
-import "../../../../src/features/crm/Workspace.css";
-import "../../../../src/features/crm/crm-ux028.css";
+import "../../../../src/features/commerce-admin/integrated-workspace.css";
+import "../../../../src/features/commerce-admin/integrated-workbench.css";
 const w = window as unknown as {
   product080Render: (kind?: string, long?: boolean) => void;
 };

@@ -3,7 +3,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { beforeAll, beforeEach, afterAll, it, expect } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { CallableRequest } from "firebase-functions/v2/https";
-import { vietCargoReferenceRates as config } from "../../packages/domain/shipping-rates";
+import { satsunicgoReferenceRates as config } from "../../packages/domain/shipping-rates";
 let db: ReturnType<typeof getFirestore>,
   api: typeof import("../../functions/src/shipping-rates");
 const uid = `rates027-${randomUUID()}`;

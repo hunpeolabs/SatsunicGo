@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 const base = "http://127.0.0.1:5207";
 test("CRM header relocates reload, preserves disabled state and public headings", async ({ page }) => {
-  const source = await (await page.request.get(`${base}/src/features/crm/Workspace.tsx`)).text();
+  const source = await (await page.request.get(`${base}/src/features/commerce-admin/CommerceWorkspace.tsx`)).text();
   const entry = await (await page.request.get(`${base}/src/app/main.tsx`)).text();
   const react = source.match(/from "([^"]*\/react\.js[^"]*)"/)?.[1];
   const root = entry.match(/from "([^"]*\/react-dom_client\.js[^"]*)"/)?.[1];
@@ -12,8 +12,8 @@ test("CRM header relocates reload, preserves disabled state and public headings"
     RefreshRuntime.injectIntoGlobalHook(window); window.$RefreshReg$=()=>{}; window.$RefreshSig$=()=>type=>type; window.__vite_plugin_react_preamble_installed__=true;
     const React=(await import(${JSON.stringify(react)})).default;
     const {createRoot}=(await import(${JSON.stringify(root)})).default;
-    const {CrmHeading,CrmHeaderTarget}=await import('/src/features/crm/CrmPresentation.tsx');
-    await import('/src/styles/global.css'); await import('/src/features/crm/Workspace.css');
+    const {CrmHeading,CrmHeaderTarget}=await import('/src/features/commerce-admin/CrmPresentation.tsx');
+    await import('/src/styles/global.css'); await import('/src/features/commerce-admin/integrated-workspace.css');
     function Demo(){const [target,setTarget]=React.useState(null),[busy,setBusy]=React.useState(false),[count,setCount]=React.useState(0);return React.createElement(React.Fragment,null,
       React.createElement('header',{className:'workspaceTop'},React.createElement('div',{className:'workspaceContext',ref:setTarget})),
       React.createElement(CrmHeaderTarget.Provider,{value:target},React.createElement('section',{id:'crm'},React.createElement(CrmHeading,{title:'Khách hàng',description:'Mô tả lặp',reload:React.createElement('button',{disabled:busy,onClick:()=>{setCount(count+1);setBusy(true)}},'Tải lại'),actions:React.createElement('button',null,'Tạo khách hàng')}))),

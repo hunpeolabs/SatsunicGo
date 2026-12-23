@@ -1,4 +1,4 @@
-import { CrmIcon, CrmState } from "../crm/CrmPresentation";
+import { CrmIcon, CrmState } from "../commerce-admin/CrmPresentation";
 import { useEffect, useRef, useState } from "react";
 import { callService } from "../../shared/firebase";
 type Operations = {

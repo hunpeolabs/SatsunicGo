@@ -5,13 +5,13 @@ import {
   CrmHeading,
   CrmState,
   CrmReference,
-} from "../crm/CrmPresentation";
+} from "../commerce-admin/CrmPresentation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { auth, callService } from "../../shared/firebase";
 import type { SalesDocument, Seller } from "../../../packages/domain/invoices";
 import "./documents.css";
-import { WorkbenchComposer095 } from "../crm/FinanceContent095";
+import { WorkbenchComposer095 } from "../commerce-admin/FinanceContent095";
 import { LatestDocumentRequest } from "./document-requests";
 type List = {
   rows: SalesDocument[];

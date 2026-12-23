@@ -203,3 +203,12 @@ describe("listed product full payment policy", () => {
     ).toThrow("CATALOG_REPRICING_FORBIDDEN");
   });
 });
+
+it.each(["JP", "KR"])(
+  "temporarily rejects new catalog orders from %s while parsing history",
+  (market) => {
+    expect(() =>
+      createCatalogOrder({ ...product, market }, selection, context),
+    ).toThrow("Hiện chỉ hỗ trợ mua hàng từ Mỹ về Việt Nam.");
+  },
+);

@@ -155,7 +155,12 @@ export const publicImage = onRequest(
         content?.status !== "published" ||
         (studio
           ? !Array.isArray(studio.mediaIds) || !studio.mediaIds.includes(id)
-          : content.mediaId !== id)
+          : content.mediaId !== id &&
+            !(
+              media.contentKind === "products" &&
+              Array.isArray(content.galleryMediaIds) &&
+              content.galleryMediaIds.includes(id)
+            ))
       ) {
         res.status(404).end();
         return;
@@ -175,7 +180,25 @@ export const publicImage = onRequest(
           res.status(404).end();
           return;
         }
-      } else verifyImage(bytes, media.mime);
+      } else {
+        verifyImage(bytes, media.mime);
+        if (media.contentKind === "products") {
+          const current = (
+            await db.doc(`products/${media.contentId}`).get()
+          ).data();
+          if (
+            current?.status !== "published" ||
+            (current.mediaId !== id &&
+              !(
+                Array.isArray(current.galleryMediaIds) &&
+                current.galleryMediaIds.includes(id)
+              ))
+          ) {
+            res.status(404).end();
+            return;
+          }
+        }
+      }
       if (media.contentKind === "products" && req.query.w) {
         const thumbnail = await productThumbnail(
           bytes,
@@ -190,7 +213,14 @@ export const publicImage = onRequest(
         const current = (
           await db.doc(`products/${media.contentId}`).get()
         ).data();
-        if (current?.status !== "published" || current.mediaId !== id) {
+        if (
+          current?.status !== "published" ||
+          (current.mediaId !== id &&
+            !(
+              Array.isArray(current.galleryMediaIds) &&
+              current.galleryMediaIds.includes(id)
+            ))
+        ) {
           res.status(404).end();
           return;
         }

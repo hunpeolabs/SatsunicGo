@@ -1,3 +1,7 @@
+import {
+  isPurchaseMarketActive,
+  purchaseUnavailableMessage,
+} from "../../../packages/domain/service-availability";
 import { useLocation } from "react-router-dom";
 import {
   analyticsNavigation,
@@ -26,18 +30,47 @@ export function ProductDetails({ row }: { row: ContentRow }) {
       analyticsNavigation(location) + ":" + row.id,
     );
   }, [row.id, currentProduct, location]);
+  const images = [
+    ...new Set(
+      [
+        row.mediaId,
+        ...(Array.isArray(row.galleryMediaIds) ? row.galleryMediaIds : []),
+      ].filter(
+        (id): id is string =>
+          typeof id === "string" && /^[a-zA-Z0-9-]{1,80}$/.test(id),
+      ),
+    ),
+  ];
+  const [selected, setSelected] = useState(0);
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [row.mediaId]);
+  const imageId = images[selected] ?? images[0];
+  useEffect(() => setSelected(0), [row.id]);
+  useEffect(
+    () => setSelected((old) => Math.min(old, Math.max(0, images.length - 1))),
+    [images.length],
+  );
+  useEffect(() => setFailed(false), [imageId]);
   const source = (
     { US: "Mỹ", JP: "Nhật Bản", KR: "Hàn Quốc" } as Record<string, string>
   )[row.market ?? ""];
-  const orderable = catalogProductSchema.safeParse(row).success;
+  const active = isPurchaseMarketActive(row.market);
+  const orderable =
+    active &&
+    Boolean(row.weightLb) &&
+    catalogProductSchema.safeParse(row).success;
   const url = row.sourceUrl || row.referenceUrl;
   const safeUrl =
     url && productSourceUrl.safeParse(url).success ? url : undefined;
+  const requestQuery = new URLSearchParams({ name: row.title.slice(0, 200) });
+  if (safeUrl) requestQuery.set("url", safeUrl);
+  if (["US", "JP", "KR"].includes(row.market ?? ""))
+    requestQuery.set("market", row.market!);
   const steps = usageLines(row);
   const hasDetails = Boolean(
-    row.body.trim() || row.origin?.trim() || row.functions?.trim(),
+    row.body.trim() ||
+    row.origin?.trim() ||
+    row.functions?.trim() ||
+    row.ingredients?.trim(),
   );
   const brandPrefix = row.brand?.trim();
   const displayTitle =
@@ -55,18 +88,62 @@ export function ProductDetails({ row }: { row: ContentRow }) {
       data-analytics-product-slug={row.slug}
     >
       <div className="sgProductHero">
-        <div className="sgProductImage">
-          {row.mediaId && !failed ? (
-            <img
-              src={`/media/${row.mediaId}`}
-              alt={row.mediaAlt || row.title}
-              onError={() => setFailed(true)}
-              decoding="async"
-            />
-          ) : (
-            <span className="sgProductImageMissing">
-              {failed ? "Chưa tải được ảnh" : "Chưa có ảnh"}
-            </span>
+        <div className="sgProductGallery">
+          <div className="sgProductImage">
+            {imageId && !failed ? (
+              <img
+                src={`/media/${imageId}`}
+                alt={
+                  selected === 0
+                    ? row.mediaAlt || row.title
+                    : `${row.title} – ảnh ${selected + 1}`
+                }
+                onError={() => setFailed(true)}
+                decoding="async"
+              />
+            ) : (
+              <span className="sgProductImageMissing">
+                {failed ? "Chưa tải được ảnh" : "Chưa có ảnh"}
+              </span>
+            )}
+            {images.length > 1 && (
+              <div className="sgGalleryControls">
+                <button
+                  type="button"
+                  aria-label="Ảnh trước"
+                  onClick={() =>
+                    setSelected((selected + images.length - 1) % images.length)
+                  }
+                >
+                  ‹
+                </button>
+                <span aria-live="polite">
+                  {selected + 1} / {images.length}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Ảnh tiếp theo"
+                  onClick={() => setSelected((selected + 1) % images.length)}
+                >
+                  ›
+                </button>
+              </div>
+            )}
+          </div>
+          {images.length > 1 && (
+            <div className="sgGalleryThumbs" aria-label="Ảnh sản phẩm">
+              {images.map((id, index) => (
+                <button
+                  type="button"
+                  key={id}
+                  aria-label={`Xem ảnh ${index + 1}`}
+                  aria-pressed={index === selected}
+                  onClick={() => setSelected(index)}
+                >
+                  <img src={`/media/${id}?w=320`} alt="" loading="lazy" />
+                </button>
+              ))}
+            </div>
           )}
         </div>
         <div className="sgProductOverview">
@@ -79,6 +156,14 @@ export function ProductDetails({ row }: { row: ContentRow }) {
             <div>
               <dt>Xuất xứ</dt>
               <dd>{row.manufacturingOrigin || "Chưa xác minh"}</dd>
+            </div>
+            <div>
+              <dt>Cân nặng / sản phẩm</dt>
+              <dd>
+                {row.weightLb
+                  ? `${row.weightLb.toLocaleString("vi-VN")} lb`
+                  : "Chưa cập nhật"}
+              </dd>
             </div>
             {source && (
               <div>
@@ -108,28 +193,34 @@ export function ProductDetails({ row }: { row: ContentRow }) {
             </a>
           )}
           <div className="sgProductPurchase">
-            {orderable ? (
+            {!active ? (
+              <p role="status">
+                {purchaseUnavailableMessage}{" "}
+                <Link to="/products">Xem sản phẩm từ Mỹ</Link>
+              </p>
+            ) : orderable ? (
               <>
                 <p className="sgProductPrice">
                   {row.listedPrice!.toLocaleString("vi-VN")} ₫{" "}
                   <small>/ sản phẩm</small>
                 </p>
-                <Link className="primary" to={`/products/${row.slug}/checkout`}>
-                  Chọn mua và thanh toán
-                </Link>
-                <AddToCart key={row.id} product={row} />
+                <AddToCart key={row.id} product={row} buyNow />
                 <p className="sgProductHint">
-                  Giá trọn gói, thanh toán toàn bộ.
+                  Phí mua hộ theo đơn và vận chuyển theo cân nặng được cộng vào
+                  giỏ hàng.
                 </p>
               </>
             ) : (
               <>
                 <p className="sgProductPrice">Chờ báo giá</p>
-                <Link className="primary" to="/request">
+                <Link
+                  className="primary"
+                  to={`/request?${requestQuery.toString()}`}
+                >
                   Yêu cầu mua hộ
                 </Link>
                 <p className="sgProductHint">
-                  Nhận báo giá trước khi thanh toán.
+                  Thêm món và giá bạn đã tìm hiểu vào giỏ để thanh toán toàn bộ.
                 </p>
               </>
             )}
@@ -150,6 +241,12 @@ export function ProductDetails({ row }: { row: ContentRow }) {
                     <p key={i}>{p}</p>
                   ))}
               </div>
+              {row.ingredients && (
+                <>
+                  <h3>Thành phần</h3>
+                  <p className="sgProductBody">{row.ingredients}</p>
+                </>
+              )}
               {row.functions && (
                 <>
                   <h3>Công dụng</h3>

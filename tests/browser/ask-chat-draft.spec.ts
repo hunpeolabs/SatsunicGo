@@ -26,6 +26,10 @@ for (const mode of [
     const react = source.match(/from "([^" ]*\/react\.js[^" ]*)"/)![1],
       router = source.match(/from "([^" ]*react-router-dom[^" ]*)"/)![1],
       root = entry.match(/from "([^" ]*react-dom_client[^" ]*)"/)![1];
+    const purchaseEntry = await (
+      await page.request.get("/src/features/ask/usePurchaseEntry.ts")
+    ).text();
+    const cartModule = purchaseEntry.match(/from "([^" ]*cart-store[^" ]*)"/)![1];
     await page.route("**/src/shared/firebase.ts*", (r) =>
       r.fulfill({
         contentType: "text/javascript",
@@ -65,7 +69,7 @@ export function useAskCommerce(onRestore){const [draft,setDraft]=useState({marke
     await page.route("**/ask-chat-draft-fixture", (r) =>
       r.fulfill({
         contentType: "text/html",
-        body: `<div id="root"></div><script type="module">import '/src/styles/global.css';import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;import React from '${react}';import ReactDOM from '${root}';import {BrowserRouter} from '${router}';const {Ask}=await import('/src/features/ask/Ask.tsx');ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(BrowserRouter,null,React.createElement(Ask)));</script>`,
+        body: `<div id="root"></div><script type="module">import '/src/styles/global.css';import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;import React from '${react}';import ReactDOM from '${root}';import {BrowserRouter} from '${router}';const {Ask}=await import('/src/features/ask/Ask.tsx');const {CartProvider}=await import('${cartModule}');ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(BrowserRouter,null,React.createElement(CartProvider,{user:null,ready:true},React.createElement(Ask))));</script>`,
       }),
     );
     await page.goto("/ask-chat-draft-fixture");

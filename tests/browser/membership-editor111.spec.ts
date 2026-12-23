@@ -22,7 +22,7 @@ for (const width of [1280, 320])
     await page.route("**/membership111-fixture", (r) =>
       r.fulfill({
         contentType: "text/html",
-        body: `<div class="workspaceShell"><aside class="workspaceSidebar"></aside><main class="workspaceContent"><div id="root"></div></main></div><script type="module">import '/src/styles/global.css';import '/src/features/crm/Workspace.css';import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;import React from '${react}';import ReactDOM from '${root}';const {PlanEditor}=await import('/src/features/membership/PlanEditor.tsx');ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(PlanEditor));</script>`,
+        body: `<div class="workspaceShell"><aside class="workspaceSidebar"></aside><main class="workspaceContent"><div id="root"></div></main></div><script type="module">import '/src/styles/global.css';import '/src/features/commerce-admin/integrated-workspace.css';import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;import React from '${react}';import ReactDOM from '${root}';const {PlanEditor}=await import('/src/features/membership/PlanEditor.tsx');ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(PlanEditor));</script>`,
       }),
     );
     await page.goto("/membership111-fixture");

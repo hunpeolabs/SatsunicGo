@@ -7,6 +7,7 @@ const base = "http://127.0.0.1:5207";
 type Options = {
   actualApp?: boolean;
   actualPath?: string;
+  demo?: boolean;
   customer?: boolean;
   enrolled?: boolean;
   locked?: boolean;
@@ -40,7 +41,7 @@ async function mount(page: Page, options: Options = {}) {
   await page.route("**/src/shared/firebase.ts*", (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      body: `import {user,emitAuth} from '/login105-provider.js'; export const auth={currentUser:user},db={},configured=true,emulatorMode=false,betaRelease=false,app=null,functions=null;export async function logout(){auth.currentUser=null;emitAuth(null);}export async function login(){throw Error('Synthetic login unavailable');}export async function sendCommand(){throw Error('Synthetic writes blocked');}export async function callService(){throw Error('Synthetic service blocked');}`,
+      body: `import {user,emitAuth} from '/login105-provider.js'; export const auth={currentUser:user},db={},configured=true,emulatorMode=${Boolean(options.demo)},betaRelease=false,app=null,functions=null;export async function logout(){auth.currentUser=null;emitAuth(null);}export async function login(){throw Error('Synthetic login unavailable');}export async function sendCommand(){throw Error('Synthetic writes blocked');}export async function callService(){throw Error('Synthetic service blocked');}`,
     }),
   );
   await page.route("**/firebase_auth.js*", (route) =>
@@ -52,7 +53,7 @@ async function mount(page: Page, options: Options = {}) {
   await page.route("**/firebase_firestore.js*", (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      body: `export {doc,onSnapshot,collection,query,where,limit,documentId,orderBy,getDoc,getDocs,startAfter} from '/login105-provider.js';`,
+      body: `export {doc,onSnapshot,collection,query,where,limit,documentId,orderBy,getDoc,getDoc as getDocFromServer,getDocs,getDocs as getDocsFromServer,startAfter} from '/login105-provider.js';`,
     }),
   );
   await page.route("**/src/features/auth/Security.tsx*", async (route) => {
@@ -79,11 +80,13 @@ async function mount(page: Page, options: Options = {}) {
     const listeners=new Set();
     export const user={uid:'synthetic105',displayName:'Nhân viên kiểm thử',photoURL:null,providerData:[{providerId:'google.com'}],emailVerified:true,email:'fixture@example.invalid',reload:async()=>{if(state.reloadFail)throw Error('synthetic reload');},getIdToken:async()=>{state.refresh++;if(state.tokenFail)throw Error('synthetic refresh');return 'synthetic-only';}};
     const authListeners=new Set();export function onAuthStateChanged(auth,cb){authListeners.add(cb);queueMicrotask(()=>{if(authListeners.has(cb))cb(auth.currentUser);});return()=>authListeners.delete(cb);}export function emitAuth(current){for(const cb of authListeners)cb(current);}export async function signInWithCredential(){throw Error('Synthetic credential login unavailable');}
-    export const doc=()=>({});
+    export const doc=(db,...parts)=>({path:parts.join('/')});
     export const collection=()=>({query:true});export const query=value=>value;export const where=()=>({});export const limit=()=>({});
     export const documentId=()=>({});export const orderBy=()=>({});export const startAfter=()=>({});export const getDocs=async()=>({docs:[]});export const getDoc=async()=>({exists:()=>false,data:()=>null});
-    export function onSnapshot(ref,options,next,error){if(typeof options==='function'){error=next;next=options;options={};}state.metadataUpdates=state.metadataUpdates||options.includeMetadataChanges;const listener={next,error};listeners.add(listener);queueMicrotask(()=>{if(listeners.has(listener)){if(state.lookupFail)error(Error('synthetic lookup'));else next({data:()=>state.role,docs:[],metadata:{fromCache:!!state.cached}});}});return()=>listeners.delete(listener);}
-    window.access=(role,cached=false)=>{state.role=role;state.cached=cached;for(const l of listeners)l.next({data:()=>role,metadata:{fromCache:cached}});};
+    const staffRef=ref=>ref.path?.startsWith('staffAccess/');
+    const snapshot=(ref,role,cached)=>({exists:()=>!!(staffRef(ref)&&role),data:()=>staffRef(ref)?role:undefined,docs:[],metadata:{fromCache:cached}});
+    export function onSnapshot(ref,options,next,error){if(typeof options==='function'){error=next;next=options;options={};}state.metadataUpdates=state.metadataUpdates||options.includeMetadataChanges;const listener={ref,next,error};listeners.add(listener);queueMicrotask(()=>{if(listeners.has(listener)){if(state.lookupFail&&staffRef(ref))error(Error('synthetic lookup'));else next(snapshot(ref,state.role,!!state.cached));}});return()=>listeners.delete(listener);}
+    window.access=(role,cached=false)=>{state.role=role;state.cached=cached;for(const l of listeners)if(staffRef(l.ref))l.next(snapshot(l.ref,role,cached));};
     const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     export const multiFactor=()=>({enrolledFactors:state.factors,getSession:async()=>{if(state.recent)throw {code:'auth/requires-recent-login'};return {};},enroll:async(assertion)=>{state.enroll++;state.lastCode=assertion.otp;await wait(state.delay);if(state.fail){if(state.acceptedFailure)state.factors=[{uid:'factor',factorId:'totp'}];throw {code:state.fail};}state.factors=[{uid:'factor',factorId:'totp'}];}});
     export class GoogleAuthProvider{};
@@ -121,10 +124,10 @@ async function mount(page: Page, options: Options = {}) {
     }),
   );
   if (options.actualApp)
-    await page.route("**/src/features/crm/Workspace.tsx*", (route) =>
+    await page.route("**/src/features/commerce-admin/CommerceWorkspace.tsx*", (route) =>
       route.fulfill({
         contentType: "text/javascript",
-        body: `import React from ${JSON.stringify(react)};window.workspaceImports=(window.workspaceImports||0)+1;export function Workspace(){return React.createElement('h1',null,'Verified Workspace fixture');}`,
+        body: `import React from ${JSON.stringify(react)};window.workspaceImports=(window.workspaceImports||0)+1;export function CommerceWorkspace(){return React.createElement('h1',null,'Verified Workspace fixture');}`,
       }),
     );
   await page.goto(`${base}/login105-fixture`);
@@ -221,6 +224,17 @@ test("actual customer security page keeps MFA optional", async ({ page }) => {
     page.getByRole("button", { name: "Thêm ứng dụng xác thực", exact: true }),
   ).toBeEnabled();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await count(page, "generate")).toBe(0);
+  expect(errors).toEqual([]);
+});
+test("demo CRM admits server-confirmed staff without unsupported emulator TOTP enrollment", async ({ page }) => {
+  const errors = await mount(page, { actualApp: true, demo: true, cached: true });
+  await expect(page.getByRole("heading", { name: "Chưa thể mở CRM", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Verified Workspace fixture" })).toHaveCount(0);
+  await flags(page, { cached: false });
+  await page.getByRole("button", { name: "Kiểm tra lại quyền", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Verified Workspace fixture" })).toBeVisible();
+  await expect(setup(page)).toHaveCount(0);
   expect(await count(page, "generate")).toBe(0);
   expect(errors).toEqual([]);
 });

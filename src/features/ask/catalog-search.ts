@@ -1,3 +1,4 @@
+import { isPurchaseMarketActive } from "../../../packages/domain/service-availability";
 import {
   productQuery,
   searchViews,
@@ -102,7 +103,8 @@ async function page(after: string | null): Promise<Page> {
         rows: snapshot.docs.flatMap((d) => {
           const row = d.data();
           // Legacy or malformed public records must not break unrelated search.
-          return typeof row.title === "string" &&
+          return isPurchaseMarketActive(row.market) &&
+            typeof row.title === "string" &&
             row.title.trim() &&
             typeof row.slug === "string" &&
             /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(row.slug) &&

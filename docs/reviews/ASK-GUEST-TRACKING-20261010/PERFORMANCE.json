@@ -1,0 +1,8 @@
+{
+  "benchmark": "public60parcels50events",
+  "samples": 100,
+  "p50ms": 5.2334580000000415,
+  "p95ms": 13.663583000000017,
+  "maxms": 24.22762499999999,
+  "environment": "local CPU only; not provider SLA"
+}

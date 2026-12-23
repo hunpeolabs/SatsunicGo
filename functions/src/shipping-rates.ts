@@ -3,8 +3,10 @@ import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { z } from "zod";
 import {
+  activeShippingRates,
   shippingRateConfigSchema,
-  vietCargoReferenceRates,
+  storedShippingRateConfigSchema,
+  satsunicgoReferenceRates,
   type ShippingRatesPublicSnapshot,
 } from "../../packages/domain/shipping-rates";
 import {
@@ -58,20 +60,21 @@ export async function readPublicShippingRates(
   if (!publicDoc.exists)
     return {
       version: null,
-      config: vietCargoReferenceRates,
+      config: activeShippingRates(satsunicgoReferenceRates),
       origin: "reference",
     };
   const data = publicDoc.data()!;
   const version = storedVersion(data.version);
   if (data.disabled === true)
     return { version, config: null, origin: "unavailable" };
-  const parsed = shippingRateConfigSchema.safeParse(data.config);
+  const parsed = storedShippingRateConfigSchema.safeParse(data.config);
   if (!parsed.success)
     throw new HttpsError(
       "failed-precondition",
       "Bảng giá đang cần kiểm tra. Liên hệ để được báo giá.",
     );
-  return { version, config: parsed.data, origin: "published" };
+  const config = activeShippingRates(parsed.data);
+  return { version, config, origin: config ? "published" : "unavailable" };
 }
 export const shippingRatesPublic = onCall(options, async (req) => {
   if (!z.object({}).strict().safeParse(req.data).success)
@@ -113,7 +116,9 @@ export const shippingRatesAdmin = onCall(options, async (req) => {
     const version = storedVersion(draft.data()?.version);
     const configRaw = draft.data()?.config;
     const configParsed =
-      configRaw == null ? null : shippingRateConfigSchema.safeParse(configRaw);
+      configRaw == null
+        ? null
+        : storedShippingRateConfigSchema.safeParse(configRaw);
     if (configParsed && !configParsed.success)
       throw new HttpsError(
         "failed-precondition",
@@ -145,7 +150,25 @@ export const shippingRatesAdmin = onCall(options, async (req) => {
           "already-exists",
           "Mã thao tác đã dùng cho nội dung khác.",
         );
-      return previous.data()?.result;
+      const replay = z
+        .object({
+          version: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+          config: storedShippingRateConfigSchema.nullable(),
+          publishedVersion: z
+            .number()
+            .int()
+            .nonnegative()
+            .max(Number.MAX_SAFE_INTEGER)
+            .nullable(),
+        })
+        .strict()
+        .safeParse(previous.data()?.result);
+      if (!replay.success)
+        throw new HttpsError(
+          "failed-precondition",
+          "Kết quả bảng giá cần được kiểm tra trước khi dùng.",
+        );
+      return replay.data;
     }
     if (version !== p.expectedVersion)
       throw new HttpsError(

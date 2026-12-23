@@ -4,10 +4,12 @@ import console from "node:console";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
-assertDemoEnvironment(process.env);
 const mode = process.argv[2] ?? "seed";
 if (!["seed", "reset", "check", "backfill", "backfill-apply"].includes(mode))
   throw Error("Choose seed/reset/check/backfill/backfill-apply");
+assertDemoEnvironment(process.env, {
+  allowShared: mode === "seed" || mode === "check",
+});
 initializeApp({ projectId: "demo-satsunicgo" });
 const db = getFirestore(),
   auth = getAuth(),
@@ -54,6 +56,18 @@ if (mode === "reset") {
     "auditEvents",
     "settings",
     "membershipPlans",
+    "commerceSkus",
+    "commerceLocations",
+    "commerceStockBalances",
+    "commerceStockMovements",
+    "commerceLots",
+    "commerceSuppliers",
+    "commerceMaterials",
+    "commercePurchaseOrders",
+    "commerceContacts",
+    "commerceTransfers",
+    "commerceStockCounts",
+    "commerceSettings",
   ];
   for (const kind of kinds) {
     let rows;
@@ -112,6 +126,11 @@ if (mode === "reset") {
     "settings/email",
     `users/${namespace}-customer-a`,
     `staffAccess/${namespace}-owner`,
+    `commerceSkus/${namespace}-commerce-sku`,
+    `commerceLocations/${namespace}-commerce-warehouse`,
+    `commerceLots/${namespace}-commerce-lot`,
+    `commercePurchaseOrders/${namespace}-commerce-po`,
+    `commerceContacts/${namespace}-commerce-contact`,
   ];
   const rows = await db.getAll(...ids.map((id) => db.doc(id)));
   console.log(
@@ -390,6 +409,166 @@ if (mode === "reset") {
   });
   add("settings/ai", { enabled: false });
   add("settings/email", { enabled: false });
+  // Optional physical inventory is deliberately independent from published products and buying-assistance orders.
+  const commerce = (kind, id, fields) =>
+    add(`commerce${kind}/${id}`, {
+      ...fields,
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+      changedBy: `${namespace}-owner`,
+      searchName: String(fields.name ?? id)
+        .normalize("NFC")
+        .trim()
+        .toLocaleLowerCase("vi-VN"),
+    });
+  const supplierId = `${namespace}-commerce-supplier`,
+    locationId = `${namespace}-commerce-warehouse`,
+    destination = `${namespace}-commerce-hub`,
+    skuId = `${namespace}-commerce-sku`,
+    kitId = `${namespace}-commerce-kit`,
+    lotId = `${namespace}-commerce-lot`;
+  commerce("Suppliers", supplierId, {
+    name: "Nhà cung cấp demo · Bao bì Bắc Nam",
+    contact: "Liên hệ thử nghiệm",
+    email: "supplier-demo@example.invalid",
+    phone: "",
+    leadDays: 3,
+    favorite: true,
+    notes: "Chỉ dùng trong môi trường demo.",
+  });
+  commerce("Locations", locationId, {
+    name: "Kho demo · Tiếp nhận",
+    code: "DG-KHO-01",
+    address: "Vị trí thử nghiệm",
+    capacity: 0,
+  });
+  commerce("Locations", destination, {
+    name: "Kho demo · Phân phối",
+    code: "DG-KHO-02",
+    address: "Vị trí thử nghiệm",
+    capacity: 0,
+  });
+  commerce("Skus", skuId, {
+    name: "Hộp đóng gói demo",
+    code: "DG-HOP-01",
+    unit: "cái",
+    category: "Vật tư đóng gói",
+    productId: "",
+    variant: "",
+    reorderLevel: 8,
+    supplierId,
+    reorderQuantity: 20,
+  });
+  commerce("Skus", kitId, {
+    name: "Bộ đóng gói demo",
+    code: "DG-BO-01",
+    unit: "bộ",
+    category: "Vật tư đóng gói",
+    productId: "",
+    variant: "",
+    reorderLevel: 12,
+    supplierId,
+    reorderQuantity: 24,
+  });
+  commerce("Materials", `${namespace}-commerce-material`, {
+    name: "Hộp đóng gói demo",
+    skuId,
+    supplierId,
+    costVnd: 12000,
+    unit: "cái",
+  });
+  commerce("Lots", lotId, {
+    name: "Lô demo · Chờ kiểm tra",
+    skuId: kitId,
+    locationId,
+    bin: "A2",
+    manufacturedAt: now,
+    expiresAt: now + 30 * 86400000,
+    qaChecklist: ["Kiểm tra quy cách bao bì", "Kiểm tra số lượng thực tế"],
+    source: "supplier",
+    recipeId: "",
+    outputQuantity: 0,
+    consumes: [],
+    completedChecks: [],
+    status: "in-qa",
+  });
+  const opening = (sku, bin, lot, quantity, name) => {
+    const balanceId = `${sku}_${locationId}_${bin}_${lot || "-"}`;
+    const identity = { skuId: sku, locationId, bin, lotId: lot };
+    commerce("StockBalances", balanceId, {
+      name,
+      ...identity,
+      onHand: quantity,
+      reserved: 0,
+    });
+    commerce("StockMovements", `${namespace}-opening-${bin}`, {
+      name: "Số dư đầu kỳ thử nghiệm",
+      ...identity,
+      balanceId,
+      onHandDelta: quantity,
+      reservedDelta: 0,
+      beforeOnHand: 0,
+      afterOnHand: quantity,
+      beforeReserved: 0,
+      afterReserved: 0,
+      operationId: `${namespace}-demo-opening-${bin}`,
+      actor: `${namespace}-owner`,
+    });
+    return balanceId;
+  };
+  const sourceBalanceId = opening(skuId, "A1", "", 24, "Hộp đóng gói demo");
+  opening(kitId, "A2", lotId, 8, "Bộ đóng gói demo");
+  commerce("Contacts", `${namespace}-commerce-contact`, {
+    name: "Cửa hàng thử nghiệm",
+    segment: "business",
+    email: "stockist-demo@example.invalid",
+    phone: "",
+    linkedUserId: "",
+    notes: "Khách hàng demo do nhân viên quản lý.",
+    tags: ["Demo"],
+  });
+  commerce("PurchaseOrders", `${namespace}-commerce-po`, {
+    name: "Đơn bổ sung bộ đóng gói demo",
+    supplierId,
+    eta: now + 3 * 86400000,
+    notes: "Bản nháp để kiểm tra quy trình nhập kho.",
+    status: "draft",
+    lines: [{ skuId: kitId, quantity: 24, unitCostVnd: 25000, received: 0 }],
+    receipts: [],
+  });
+  commerce("Transfers", `${namespace}-commerce-transfer`, {
+    name: "Chuyển hộp thử nghiệm đến kho phân phối",
+    sourceBalanceId,
+    destinationLocationId: destination,
+    destinationBin: "B1",
+    quantity: 4,
+    identity: { skuId, locationId, bin: "A1", lotId: "" },
+    status: "planned",
+  });
+  commerce("StockCounts", `${namespace}-commerce-count`, {
+    name: "Kiểm kê hộp demo",
+    locationId,
+    balanceIds: [sourceBalanceId],
+    assigneeId: `${namespace}-warehouse`,
+    lines: [
+      {
+        balanceId: sourceBalanceId,
+        expected: 24,
+        balanceVersion: 1,
+        actual: null,
+      },
+    ],
+    status: "scheduled",
+    snapshotAt: now,
+  });
+  commerce("Settings", "company", {
+    name: "Cấu hình kho demo",
+    timezone: "Asia/Ho_Chi_Minh",
+    currency: "VND",
+    expiryAlertDays: 14,
+    revenueGoalVnd: 0,
+  });
   for (let offset = 0; offset < writes.length; offset += 100) {
     const batch = db.batch();
     // Only recreate missing demo documents; repeated seeding preserves interactive changes.

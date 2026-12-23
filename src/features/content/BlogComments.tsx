@@ -385,11 +385,8 @@ export function BlogComments({ postId }: { postId: string }) {
                 <button
                   type="button"
                   className="button primary"
-                  aria-haspopup="dialog"
                   onClick={() =>
-                    void login().catch(() =>
-                      setNotice("Chưa đăng nhập được. Thử lại sau.", "error"),
-                    )
+                    void login().catch(() => { /* Shared sign-in recovery. */ })
                   }
                 >
                   Đăng nhập để bình luận <BlogIcon name="arrow" size={13} />

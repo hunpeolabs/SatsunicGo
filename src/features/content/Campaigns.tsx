@@ -1,14 +1,14 @@
 import { notify } from "../../shared/feedback";
 import { StepForm, StepStage } from "../../shared/StepForm";
 import { PageTabs } from "../../shared/PageTabs";
-import { WorkbenchComposer095 } from "../crm/FinanceContent095";
+import { WorkbenchComposer095 } from "../commerce-admin/FinanceContent095";
 import { WebsiteBanners } from "./WebsiteBanners";
 import {
   CrmHeading,
   CrmIcon,
   CrmState,
   CrmReference,
-} from "../crm/CrmPresentation";
+} from "../commerce-admin/CrmPresentation";
 import { useState, useEffect, useRef, type FormEvent } from "react";
 import { callService } from "../../shared/firebase";
 import {

@@ -105,8 +105,15 @@
   margin: 8px 0 16px;
 }
 .quickRequestPage .itemOptions .twoCols {
-  grid-template-columns: 90px minmax(0, 1fr) 190px;
+  grid-template-columns: 90px minmax(0, 1.6fr) minmax(0, 1fr) minmax(
+      160px,
+      0.9fr
+    );
+  align-items: end;
   gap: 14px;
+}
+.quickRequestPage .itemOptions .twoCols label {
+  min-width: 0;
 }
 .quickRequestPage .itemOptions .twoCols label:last-child {
   grid-column: auto;
@@ -463,5 +470,80 @@
   }
   .quickRequestPage .requestStepper button > span:last-child {
     padding: 0;
+  }
+}
+
+.quickRequestPage .requestRecovery {
+  padding: 14px 16px;
+  border: 1px solid #dbe3f3;
+  border-radius: 12px;
+  background: #f7f9ff;
+  color: #111c35;
+  overflow-wrap: anywhere;
+}
+.quickRequestPage .requestRecovery h3,
+.quickRequestPage .requestRecovery p {
+  margin: 0 0 10px;
+}
+.quickRequestPage .requestRecovery .textbutton {
+  min-height: 44px;
+  margin-right: 12px;
+  text-align: left;
+  white-space: normal;
+}
+.quickRequestPage .requestRecovery .productComposer {
+  margin-bottom: 12px;
+  background: #fff;
+}
+
+.quickRequestPage .requestSuccess {
+  padding: 24px;
+  border: 1px solid #dbe3f3;
+  border-radius: 14px;
+  background: #f7f9ff;
+  color: #111c35;
+}
+.quickRequestPage .requestSuccess h1 {
+  margin: 0 0 12px;
+  font-size: clamp(22px, 4vw, 28px);
+  outline: none;
+}
+.quickRequestPage .requestSuccess p {
+  margin: 0 0 20px;
+  line-height: 1.5;
+}
+.quickRequestPage .requestSuccessActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+.quickRequestPage .requestSuccessCart {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 12px 20px;
+  border-radius: 10px;
+  background: #163cff;
+  color: #fff;
+  font-weight: 650;
+  text-decoration: none;
+}
+.quickRequestPage .requestSuccessActions .textbutton {
+  min-height: 44px;
+}
+.quickRequestPage .requestSuccessCart:focus-visible {
+  outline: 3px solid #111c35;
+  outline-offset: 3px;
+}
+
+@media (min-width: 641px) and (max-width: 800px) {
+  .quickRequestPage .itemOptions .twoCols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .quickRequestPage .itemOptions .twoCols label:last-child {
+    grid-column: 1 / -1;
   }
 }
