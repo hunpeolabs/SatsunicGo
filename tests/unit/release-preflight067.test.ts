@@ -263,7 +263,7 @@ test('current canonical emulator bindings are excluded and disabled SePay bindin
   expect(result.errors).toEqual([]);
   expect(result.inventory).toHaveLength(11);
   expect(result.emulatorOnlyExports.map((row:{name:string})=>row.name).sort()).toEqual(['purchaseDemoPayment','purchaseDemoWebhook'].sort());
-  expect(result.inventory.filter(row=>names.has(row.name)).map(row=>row.source)).toEqual(Array(3).fill("functions/src/purchase-sepay-disabled.ts"));
+  expect(result.inventory.filter((row:{name:string})=>names.has(row.name)).map((row:{source:string})=>row.source)).toEqual(Array(3).fill("functions/src/purchase-sepay-disabled.ts"));
   put("functions/src/purchase-sepay-disabled.ts",readFileSync(path.join(root,"functions/src/purchase-sepay-disabled.ts"),"utf8")+"\n// unreviewed edit\n");
   expect(preflight({root,project:"satsunicgo"}).errors).toContain("FUNCTION_INVENTORY_INVALID");
   expect(result.cloud).toBe('NOT_CHECKED');
