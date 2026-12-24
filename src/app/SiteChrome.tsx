@@ -391,51 +391,78 @@ export function SiteHeader({
   );
 }
 export function SiteFooter() {
-  const { config } = usePurchaseConfig();
+  const { config, loading } = usePurchaseConfig();
+  const messengerUrl = config?.messengerUrl;
+  const zaloUrl = config?.zaloUrl;
+  const chatUrl = messengerUrl || zaloUrl;
+  const chatLabel = messengerUrl
+    ? "Chat với người mua hộ qua Messenger"
+    : zaloUrl
+      ? "Chat với người mua hộ qua Zalo"
+      : "Liên hệ hỗ trợ (Messenger chưa được cấu hình)";
+  const chatIcon = messengerUrl || !zaloUrl ? (
+    <svg
+      aria-hidden="true"
+      width="30"
+      height="30"
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      data-icon="messenger"
+    >
+      <path
+        fillRule="evenodd"
+        d="M12 2C6.36 2 2 6.13 2 11.7c0 2.91 1.2 5.43 3.16 7.16.16.14.25.35.25.56l.05 1.77c.02.56.58.93 1.09.7l1.98-.88c.17-.07.35-.08.52-.04.94.26 1.93.4 2.95.4 5.64 0 10-4.13 10-9.7S17.64 2 12 2Zm6 7.44-2.94 4.66a1.5 1.5 0 0 1-2.17.4l-2.34-1.75a.6.6 0 0 0-.72 0l-3.16 2.4c-.42.32-.97-.19-.69-.64l2.94-4.66a1.5 1.5 0 0 1 2.17-.4l2.34 1.75a.6.6 0 0 0 .72 0l3.16-2.4c.42-.32.97.19.69.64Z"
+      />
+    </svg>
+  ) : (
+    <svg
+      aria-hidden="true"
+      width="28"
+      height="28"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.1-3.3A7.5 7.5 0 1 1 20 11.5Z" />
+      <path d="M9 11.5h7M9 14.5h4" />
+    </svg>
+  );
   return (
     <footer className="siteFooter compactFooter">
-      <details className="purchaseSupportChat">
-        <summary aria-label="Chat với người mua hộ">
-          <svg
-            aria-hidden="true"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.1-3.3A7.5 7.5 0 1 1 20 11.5Z" />
-            <path d="M9 11.5h7M9 14.5h4" />
-          </svg>
-        </summary>
-        <div>
-          <p>Chat với người mua hộ</p>
-          {config?.messengerUrl && (
-            <a
-              href={config.messengerUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Messenger
-            </a>
-          )}
-          {config?.zaloUrl && (
-            <a
-              href={config.zaloUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Zalo
-            </a>
-          )}
-          {!config?.messengerUrl && !config?.zaloUrl && (
-            <Link to="/support">Liên hệ hỗ trợ</Link>
-          )}
-        </div>
-      </details>
+      {chatUrl ? (
+        <a
+          className="purchaseSupportChat"
+          aria-label={chatLabel}
+          title={chatLabel}
+          href={chatUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {chatIcon}
+        </a>
+      ) : loading ? (
+        <button
+          type="button"
+          className="purchaseSupportChat"
+          aria-label="Đang tải thông tin liên hệ"
+          title="Đang tải thông tin liên hệ"
+          disabled
+        >
+          {chatIcon}
+        </button>
+      ) : (
+        <Link
+          className="purchaseSupportChat"
+          aria-label={chatLabel}
+          title={chatLabel}
+          to="/support"
+        >
+          {chatIcon}
+        </Link>
+      )}
       <div className="compactFooterInner">
         <div className="footerBrandBlock">
           <Link className="brand" to="/">
