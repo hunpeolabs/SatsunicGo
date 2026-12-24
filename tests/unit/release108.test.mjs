@@ -988,6 +988,17 @@ test('provider source ZIP ignores only fixed public runtime dotenv, with digest 
   execFileSync('python3',[join(repositoryRoot,'scripts/release/verify-source.py'),archive,join(stage,'manifest.json')]);
   const altered={...manifest,files:{...manifest.files,[PRODUCTION_TEST_ENV_FILE]:digest('ARBITRARY=true\n')}};put(stage,'altered-manifest.json',altered);
   assert.notEqual(spawnSync('python3',[join(repositoryRoot,'scripts/release/verify-source.py'),archive,join(stage,'altered-manifest.json')]).status,0);
+  const live = {...manifest, runtimeEnvironment: LIVE_PURCHASE_ENVIRONMENT, files: {...manifest.files, [PRODUCTION_TEST_ENV_FILE]: digest(LIVE_PURCHASE_ENV_BYTES)}};
+  put(stage, 'live-manifest.json', live);
+  execFileSync('python3', [join(repositoryRoot, 'scripts/release/verify-source.py'), archive, join(stage, 'live-manifest.json')]);
+  for (const invalid of [
+    {...live, runtimeEnvironment: PRODUCTION_TEST_ENVIRONMENT},
+    {...live, files: {...live.files, [PRODUCTION_TEST_ENV_FILE]: digest(PRODUCTION_TEST_ENV_BYTES)}},
+    {...live, runtimeEnvironment: {...LIVE_PURCHASE_ENVIRONMENT, PURCHASE_SEPAY_SANDBOX_ENABLED: 'true'}},
+  ]) {
+    put(stage, 'altered-manifest.json', invalid);
+    assert.notEqual(spawnSync('python3', [join(repositoryRoot, 'scripts/release/verify-source.py'), archive, join(stage, 'altered-manifest.json')]).status, 0);
+  }
 });
 
 const retentionManifest={sha,tag:'v1.2.3',project:'satsunicgo'};
@@ -1010,9 +1021,9 @@ test('retention source requires exact additive specs without touching other inde
   assert.throws(()=>assertRetentionSourceIndexes({indexes:RETENTION_INDEXES,fieldOverrides:[{collectionGroup:'askFeedback',ttl:true}]}),/TTL_OUT_OF_SCOPE/);
 });
 test('index delivery requires normal exact main workflow, artifact SHA/tag and verified deployer identity',()=>{
-  const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'phamhungptithcm/SatsunicGo',GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:'phamhungptithcm/SatsunicGo/.github/workflows/release.yml@refs/heads/main',GITHUB_SHA:sha,RELEASE_TAG:'v1.2.3'};
+  const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'hunpeolabs/SatsunicGo',GITHUB_REF:'refs/heads/main',GITHUB_WORKFLOW_REF:'hunpeolabs/SatsunicGo/.github/workflows/release.yml@refs/heads/main',GITHUB_SHA:sha,RELEASE_TAG:'v1.2.3'};
   assert.doesNotThrow(()=>assertRetentionWorkflow(env,retentionManifest,'github-release@satsunicgo.iam.gserviceaccount.com'));
-  for(const delta of [{GITHUB_ACTIONS:'false'},{GITHUB_REF:'refs/heads/other'},{GITHUB_SHA:'b'.repeat(40)},{GITHUB_WORKFLOW_REF:'phamhungptithcm/SatsunicGo/.github/workflows/other.yml@refs/heads/main'}])assert.throws(()=>assertRetentionWorkflow({...env,...delta},retentionManifest,'github-release@satsunicgo.iam.gserviceaccount.com'),/TRUSTED_WORKFLOW/);
+  for(const delta of [{GITHUB_ACTIONS:'false'},{GITHUB_REF:'refs/heads/other'},{GITHUB_SHA:'b'.repeat(40)},{GITHUB_WORKFLOW_REF:'hunpeolabs/SatsunicGo/.github/workflows/other.yml@refs/heads/main'}])assert.throws(()=>assertRetentionWorkflow({...env,...delta},retentionManifest,'github-release@satsunicgo.iam.gserviceaccount.com'),/TRUSTED_WORKFLOW/);
   assert.throws(()=>assertRetentionWorkflow(env,retentionManifest,'user@example.test'),/TRUSTED_WORKFLOW/);
 });
 test('existing READY indexes are idempotent and read-only across all three fixed groups',async()=>{

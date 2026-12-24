@@ -35,7 +35,7 @@ export function verifyRetentionArtifact(root, manifest) {
   return expected;
 }
 export function assertRetentionWorkflow(env, manifest, account) {
-  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_REPOSITORY !== 'phamhungptithcm/SatsunicGo' || env.GITHUB_REF !== 'refs/heads/main' || env.GITHUB_WORKFLOW_REF !== 'phamhungptithcm/SatsunicGo/.github/workflows/release.yml@refs/heads/main' || env.GITHUB_SHA !== manifest.sha || env.RELEASE_TAG !== manifest.tag || account !== 'github-release@satsunicgo.iam.gserviceaccount.com') throw Error('RETENTION_TRUSTED_WORKFLOW_REQUIRED');
+  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_REPOSITORY !== 'hunpeolabs/SatsunicGo' || env.GITHUB_REF !== 'refs/heads/main' || env.GITHUB_WORKFLOW_REF !== 'hunpeolabs/SatsunicGo/.github/workflows/release.yml@refs/heads/main' || env.GITHUB_SHA !== manifest.sha || env.RELEASE_TAG !== manifest.tag || account !== 'github-release@satsunicgo.iam.gserviceaccount.com') throw Error('RETENTION_TRUSTED_WORKFLOW_REQUIRED');
 }
 /** Only the reviewed GET/POST endpoints are reachable. No arbitrary API URL/method. */
 export function retentionRequest(token, read = fetch) {

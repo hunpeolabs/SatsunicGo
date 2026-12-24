@@ -17,9 +17,14 @@ def verify_source(archive, manifest):
     # digest-bound in the bundle and separately verified in deployed env metadata.
     environment = expected.pop(".env.satsunicgo", None)
     if environment is not None:
-        fixed = b"PURCHASE_PRODUCTION_TEST_ARTIFACT=v1\nPURCHASE_SEPAY_SANDBOX_ENABLED=true\n"
-        if (manifest.get("runtimeEnvironment") != {"PURCHASE_PRODUCTION_TEST_ARTIFACT": "v1", "PURCHASE_SEPAY_SANDBOX_ENABLED": "true"}
-                or environment != hashlib.sha256(fixed).hexdigest()):
+        allowed_environments = (
+            ({"PURCHASE_PRODUCTION_TEST_ARTIFACT": "v1", "PURCHASE_SEPAY_SANDBOX_ENABLED": "true"},
+             b"PURCHASE_PRODUCTION_TEST_ARTIFACT=v1\nPURCHASE_SEPAY_SANDBOX_ENABLED=true\n"),
+            ({"PURCHASE_PRODUCTION_TEST_ARTIFACT": "disabled", "PURCHASE_SEPAY_SANDBOX_ENABLED": "false"},
+             b"PURCHASE_PRODUCTION_TEST_ARTIFACT=disabled\nPURCHASE_SEPAY_SANDBOX_ENABLED=false\n"),
+        )
+        if not any(manifest.get("runtimeEnvironment") == values and environment == hashlib.sha256(fixed).hexdigest()
+                   for values, fixed in allowed_environments):
             raise ValueError("UNSAFE_PUBLIC_RUNTIME_ENVIRONMENT")
     if not expected:
         raise ValueError("EMPTY_EXPECTED_FUNCTION_PACKAGE")
