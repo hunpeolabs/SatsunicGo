@@ -162,7 +162,6 @@ export function ProductsCatalog() {
               <div className="catalogGrid">
                 {filtered.map((row, index) => {
                   const available =
-                    Boolean(row.weightLb) &&
                     catalogProductSchema.safeParse(row).success;
                   return (
                     <CatalogCard
@@ -193,12 +192,7 @@ export function ProductsCatalog() {
                         </p>
                         <div className="productAction">
                           {available ? (
-                            <AddToCart
-                              key={row.id}
-                              product={row}
-                              compact
-                              buyNow
-                            >
+                            <AddToCart key={row.id} product={row} compact>
                               <Link to={`/products/${row.slug}`}>Chi tiết</Link>
                             </AddToCart>
                           ) : (

@@ -88,13 +88,13 @@ async function renderCheckout(mediaId?: string) {
     );
   });
 }
-async function renderAdd() {
+async function renderAdd(input = product) {
   await act(async () => {
     root.render(
       createElement(
         MemoryRouter,
         { initialEntries: ["/products/headphones"] },
-        createElement(AddToCart, { product, buyNow: true }),
+        createElement(AddToCart, { product: input }),
         createElement(Location),
       ),
     );
@@ -102,7 +102,7 @@ async function renderAdd() {
 }
 function buyButton() {
   return [...host.querySelectorAll("button")].find(
-    (b) => b.textContent === "Chọn mua và xem giỏ",
+    (b) => b.textContent === "Yêu cầu mua hộ",
   )!;
 }
 beforeEach(() => {
@@ -161,6 +161,17 @@ describe("real ProductCheckout DOM image and pricing", () => {
 });
 
 describe("AddToCart acknowledgement and concurrency", () => {
+  it("adds the sole listed variant on the first click", async () => {
+    state.change.mockResolvedValue(true);
+    await renderAdd({ ...product, catalogOptions: ["Mẫu duy nhất"] });
+    expect(host.querySelector("select")).toBeNull();
+    await act(async () => buyButton().click());
+    expect(state.change).toHaveBeenCalledWith({
+      action: "merge",
+      items: [{ productId: product.id, quantity: 1, variant: "Mẫu duy nhất", lineId: expect.any(String) }],
+    });
+    expect(host.querySelector("[data-location]")!.textContent).toBe("/cart");
+  });
   it("stays on product and offers cart inspection after rejected acknowledgement", async () => {
     state.change.mockResolvedValue(false);
     await renderAdd();

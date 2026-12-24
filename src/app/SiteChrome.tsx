@@ -7,6 +7,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "../shared/firebase";
 import { preloadNavigation } from "./route-modules";
 import { useCart } from "../features/cart/cart-store";
+import { CartIcon } from "../features/cart/AddToCart";
 const navigation = [
   ["Sản phẩm", "/products"],
   ["Mua hộ theo yêu cầu", "/request"],
@@ -334,7 +335,7 @@ export function SiteHeader({
                     : `Giỏ hàng, ${cartCount} sản phẩm`
             }
           >
-            Giỏ hàng
+            <CartIcon />
             {!loading && !(error && cached) && cartCount > 0 && (
               <span aria-hidden="true">
                 {cartCount > 99 ? "99+" : cartCount}
@@ -393,35 +394,48 @@ export function SiteFooter() {
   const { config } = usePurchaseConfig();
   return (
     <footer className="siteFooter compactFooter">
-      {
-        <details className="purchaseSupportChat">
-          <summary>Chat với người mua hộ</summary>
-          <div>
-            <p>Trao đổi trực tiếp để được hỗ trợ mua hàng Mỹ.</p>
-            {config?.messengerUrl && (
-              <a
-                href={config.messengerUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Messenger
-              </a>
-            )}
-            {config?.zaloUrl && (
-              <a
-                href={config.zaloUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Zalo
-              </a>
-            )}
-            {!config?.messengerUrl && !config?.zaloUrl && (
-              <Link to="/support">Liên hệ hỗ trợ</Link>
-            )}
-          </div>
-        </details>
-      }
+      <details className="purchaseSupportChat">
+        <summary aria-label="Chat với người mua hộ">
+          <svg
+            aria-hidden="true"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.1-3.3A7.5 7.5 0 1 1 20 11.5Z" />
+            <path d="M9 11.5h7M9 14.5h4" />
+          </svg>
+        </summary>
+        <div>
+          <p>Chat với người mua hộ</p>
+          {config?.messengerUrl && (
+            <a
+              href={config.messengerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Messenger
+            </a>
+          )}
+          {config?.zaloUrl && (
+            <a
+              href={config.zaloUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Zalo
+            </a>
+          )}
+          {!config?.messengerUrl && !config?.zaloUrl && (
+            <Link to="/support">Liên hệ hỗ trợ</Link>
+          )}
+        </div>
+      </details>
       <div className="compactFooterInner">
         <div className="footerBrandBlock">
           <Link className="brand" to="/">

@@ -1287,49 +1287,66 @@
   }
 }
 
-/* Temporary US focus: calm, consistent navigation and text-only shopping actions. */
+/* US purchase navigation */
 .topbar .primaryNavigation a,
 .topbar .primaryNavigation .catalogNav,
 .topbar .headerRequest {
   font-weight: 500;
 }
-.topbar .headerCart107 {
-  width: auto;
-  min-width: 70px;
-  padding: 8px 12px;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.topbar .headerCart107 > span {
-  position: static;
-  min-width: 18px;
-  min-height: 18px;
-  padding: 0 4px;
-}
 .marketGrid:has(> .marketCard:only-child) {
   grid-template-columns: minmax(0, 640px);
 }
-.purchaseSupportChat { position: fixed; z-index: 50; right: 20px; bottom: 112px; color: #17243b; }
-.purchaseSupportChat summary { display: block; cursor: pointer; padding: 13px 18px; background: #163cff; color: white; border-radius: 24px; box-shadow: 0 8px 24px #142a7455; font-weight: 600; }
-.purchaseSupportChat summary::-webkit-details-marker { display: none; }
-.purchaseSupportChat > div { position: absolute; right: 0; bottom: 57px; width: min(290px, 85vw); padding: 16px; background: white; border: 1px solid #e1e6f1; border-radius: 12px; box-shadow: 0 8px 24px #142a7426; }
-.purchaseSupportChat a { display: block; padding: 10px; margin-top: 8px; border: 1px solid #dce5ff; border-radius: 8px; color: #163cff; font-weight: 600; }
-.purchaseSupportChat summary:focus-visible { outline: 2px solid #163cff; outline-offset: 3px; }
-@media (max-width: 760px) {
-  .purchaseSupportChat {
-    position: static;
-    margin: 0 auto 20px;
-  }
-  .purchaseSupportChat summary {
-    width: fit-content;
-    box-shadow: none;
-  }
-  .purchaseSupportChat > div {
-    position: static;
-    box-shadow: none;
-    margin-top: 10px;
-    width: 100%;
-  }
+.purchaseSupportChat {
+  position: fixed;
+  z-index: 50;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  color: #17243b;
+}
+.purchaseSupportChat summary {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  list-style: none;
+  cursor: pointer;
+  background: #163cff;
+  color: #fff;
+  border-radius: 50%;
+  box-shadow: 0 8px 24px #142a7455;
+}
+.purchaseSupportChat summary::-webkit-details-marker {
+  display: none;
+}
+.purchaseSupportChat > div {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  width: min(290px, calc(100vw - 32px - env(safe-area-inset-right, 0px)));
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #e1e6f1;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px #142a7426;
+}
+.purchaseSupportChat p {
+  margin: 0 0 12px;
+  font-weight: 600;
+}
+.purchaseSupportChat a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 10px;
+  margin-top: 8px;
+  border: 1px solid #dce5ff;
+  border-radius: 8px;
+  color: #163cff;
+  font-weight: 600;
+}
+.purchaseSupportChat :is(summary, a):focus-visible {
+  outline: 2px solid #163cff;
+  outline-offset: 3px;
 }

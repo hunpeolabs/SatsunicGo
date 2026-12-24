@@ -54,10 +54,7 @@ export function ProductDetails({ row }: { row: ContentRow }) {
     { US: "Mỹ", JP: "Nhật Bản", KR: "Hàn Quốc" } as Record<string, string>
   )[row.market ?? ""];
   const active = isPurchaseMarketActive(row.market);
-  const orderable =
-    active &&
-    Boolean(row.weightLb) &&
-    catalogProductSchema.safeParse(row).success;
+  const orderable = active && catalogProductSchema.safeParse(row).success;
   const url = row.sourceUrl || row.referenceUrl;
   const safeUrl =
     url && productSourceUrl.safeParse(url).success ? url : undefined;
@@ -204,7 +201,7 @@ export function ProductDetails({ row }: { row: ContentRow }) {
                   {row.listedPrice!.toLocaleString("vi-VN")} ₫{" "}
                   <small>/ sản phẩm</small>
                 </p>
-                <AddToCart key={row.id} product={row} buyNow />
+                <AddToCart key={row.id} product={row} />
                 <p className="sgProductHint">
                   Phí mua hộ theo đơn và vận chuyển theo cân nặng được cộng vào
                   giỏ hàng.
@@ -217,7 +214,7 @@ export function ProductDetails({ row }: { row: ContentRow }) {
                   className="primary"
                   to={`/request?${requestQuery.toString()}`}
                 >
-                  Yêu cầu mua hộ
+                  Hỏi giá mua hộ
                 </Link>
                 <p className="sgProductHint">
                   Thêm món và giá bạn đã tìm hiểu vào giỏ để thanh toán toàn bộ.

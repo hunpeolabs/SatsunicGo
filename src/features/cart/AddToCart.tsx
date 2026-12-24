@@ -33,12 +33,10 @@ export function AddToCart({
   product,
   compact = false,
   children,
-  buyNow = false,
 }: {
   product: ContentRow;
   compact?: boolean;
   children?: ReactNode;
-  buyNow?: boolean;
 }) {
   const navigate = useNavigate();
   const saving = useRef(false);
@@ -49,17 +47,18 @@ export function AddToCart({
   const parsed = catalogProductSchema.safeParse(product);
   if (!isPurchaseMarketActive(product.market))
     return <p role="status">{purchaseUnavailableMessage}</p>;
-  if (!parsed.success || !parsed.data.weightLb) return null;
+  if (!parsed.success) return null;
   const options = parsed.data.catalogOptions;
+  const selectedVariant = options.length > 1 ? variant : (options[0] ?? "");
   const selectedQuantity = compact ? 1 : quantity;
   const valid =
     Number.isInteger(selectedQuantity) &&
     selectedQuantity >= 1 &&
     selectedQuantity <= 100 &&
-    (!options.length || options.includes(variant));
+    (!options.length || options.includes(selectedVariant));
   const disabled =
     !valid || loading || busy || pending || (!!user && (cached || !online));
-  async function add(continueToCart: boolean) {
+  async function add() {
     if (disabled || saving.current) return;
     saving.current = true;
     setMessage("");
@@ -70,15 +69,13 @@ export function AddToCart({
           catalogCartSelection(
             product,
             selectedQuantity,
-            variant,
+            selectedVariant,
             crypto.randomUUID(),
           ),
         ],
       });
-      if (added) {
-        if (continueToCart) navigate("/cart");
-        else setMessage("Đã thêm vào giỏ.");
-      } else setMessage("Chưa thêm được. Mở giỏ để kiểm tra và thử lại.");
+      if (added) navigate("/cart");
+      else setMessage("Chưa thêm được. Mở giỏ để kiểm tra và thử lại.");
     } catch {
       setMessage("Chưa thêm được. Mở giỏ để kiểm tra trước khi thử lại.");
     } finally {
@@ -87,7 +84,7 @@ export function AddToCart({
   }
   return (
     <div className="cartAdd107">
-      {options.length > 0 && (
+      {options.length > 1 && (
         <label>
           <span>Mẫu sản phẩm</span>
           <select
@@ -126,21 +123,11 @@ export function AddToCart({
         type="button"
         className="cartAddButton107"
         disabled={disabled}
-        onClick={() => void add(false)}
+        onClick={() => void add()}
       >
         <CartIcon />
-        {busy ? "Đang lưu…" : "Thêm vào giỏ"}
+        {busy ? "Đang thêm…" : "Yêu cầu mua hộ"}
       </button>
-      {buyNow && (
-        <button
-          type="button"
-          className="primary"
-          disabled={disabled}
-          onClick={() => void add(true)}
-        >
-          {busy ? "Đang lưu…" : "Chọn mua và xem giỏ"}
-        </button>
-      )}
       {children}
       {message && (
         <p role="status">

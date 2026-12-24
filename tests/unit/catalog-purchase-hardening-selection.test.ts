@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { catalogCartSelection } from "../../src/features/products/catalog-purchase-selection";
 import { AddToCart } from "../../src/features/cart/AddToCart";
+import { ProductDetails } from "../../src/features/content/ProductDetail";
 import type { ContentRow } from "../../src/shared/public-content";
 vi.mock("../../src/features/cart/cart-store", () => ({
   useCart: () => ({
@@ -65,13 +66,45 @@ describe("catalog selection retained by shared cart entry", () => {
       createElement(
         MemoryRouter,
         null,
-        createElement(AddToCart, { product, buyNow: true }),
+        createElement(AddToCart, { product }),
       ),
     );
     expect(html).toContain("Số lượng");
     expect(html).toContain("Mẫu sản phẩm");
-    expect(html).toContain("Chọn mua và xem giỏ");
+    expect(html).toContain("Yêu cầu mua hộ");
     expect(html).not.toContain("/checkout");
     expect(html).toContain("disabled"); // Required variant remains an explicit choice.
+  });
+  it("enables the listed purchase action with one variant before weight is configured", () => {
+    const listed = { ...product, weightLb: undefined, catalogOptions: ["Đen"] };
+    const html = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(ProductDetails, { row: listed }),
+      ),
+    );
+    expect(html).toContain("1.650.000");
+    expect(html).toMatch(
+      /<button[^>]*class="cartAddButton107">.*Yêu cầu mua hộ<\/button>/,
+    );
+    expect(html).not.toContain("/request?");
+    expect(html).not.toContain("Chọn mẫu");
+    expect(catalogCartSelection(listed, 1, "Đen", "line").productId).toBe(
+      product.id,
+    );
+  });
+  it("keeps quote-only products on the quote flow", () => {
+    const quoteOnly = { ...product, orderable: false };
+    const html = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(ProductDetails, { row: quoteOnly }),
+      ),
+    );
+    expect(html).toContain("Hỏi giá mua hộ");
+    expect(html).toContain("/request?");
+    expect(html).not.toContain("cartAddButton107");
   });
 });

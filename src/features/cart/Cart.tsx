@@ -129,24 +129,23 @@ export function CartPage({ signIn }: { signIn: () => void }) {
           }
         : products.rows[item.productId],
       p = catalogProductSchema.safeParse(product);
-    const valid =
+    const available =
       isPurchaseMarketActive(product?.market) &&
       (item.kind === "custom" ||
         (p.success &&
           (p.data.catalogOptions.length
             ? p.data.catalogOptions.includes(item.variant)
             : item.variant === "")));
+    const weightLb =
+      item.custom?.weightLb ?? (p.success ? p.data.weightLb : undefined);
+    const usableWeight = weightLbSchema.safeParse(weightLb).success;
     return {
       item,
       guest,
       product,
-      valid:
-        valid &&
-        weightLbSchema.safeParse(
-          item.custom?.weightLb ?? (p.success ? p.data.weightLb : undefined),
-        ).success,
-      weightLb:
-        item.custom?.weightLb ?? (p.success ? p.data.weightLb : undefined),
+      valid: available && usableWeight,
+      missingWeight: available && !usableWeight,
+      weightLb,
       price: item.custom
         ? (item.custom.unitPriceVnd ??
           convertFx(
@@ -294,7 +293,15 @@ export function CartPage({ signIn }: { signIn: () => void }) {
             <div>
               <ul className="cartItems107">
                 {entries.map(
-                  ({ item, product, valid, price, guest, weightLb }) => (
+                  ({
+                    item,
+                    product,
+                    valid,
+                    missingWeight,
+                    price,
+                    guest,
+                    weightLb,
+                  }) => (
                     <li
                       className="cartItem107"
                       key={`${guest ? "guest" : "account"}:${item.lineId}`}
@@ -348,8 +355,9 @@ export function CartPage({ signIn }: { signIn: () => void }) {
                         </p>
                         {!valid && !reading && !products.cached && (
                           <p className="cartUnavailable107" role="status">
-                            Chưa thể đặt mua sản phẩm hoặc mẫu này. Xóa món này
-                            hoặc chọn lại trong danh mục.
+                            {missingWeight
+                              ? "Chưa thể thanh toán cho đến khi cửa hàng cập nhật cân nặng."
+                              : "Chưa thể đặt mua sản phẩm hoặc mẫu này. Xóa món này hoặc chọn lại trong danh mục."}
                           </p>
                         )}
                         {guest && valid && !busy && (
